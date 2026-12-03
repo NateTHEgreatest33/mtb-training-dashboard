@@ -66,7 +66,10 @@
         </div>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="pullGarminBtn" class="px-3 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer">
+          <span>🔄</span> Sync Garmin
+        </button>
         <button id="resetWeekBtn" class="px-3 py-2 bg-slate-950 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800 rounded-lg text-xs font-medium transition cursor-pointer">
           Reset Week
         </button>
@@ -277,6 +280,7 @@
     const loginError = document.getElementById("loginError");
 
     let LIVE_TELEMETRY = null;
+    let CURRENT_PASSWORD = "";
 
     async function attemptUnlock(password) {
       loginError.classList.add("hidden");
@@ -287,6 +291,7 @@
         const data = await decryptPayload(encJson, password);
 
         LIVE_TELEMETRY = data;
+        CURRENT_PASSWORD = password;
         if (rememberCheckbox.checked) {
           localStorage.setItem("mtb_dash_pw", password);
         }
@@ -317,6 +322,68 @@
     if (savedPw) {
       attemptUnlock(savedPw);
     }
+
+    // --- Live On-Demand Garmin & Intervals.icu Sync via GitHub Runner ---
+    const pullGarminBtn = document.getElementById("pullGarminBtn");
+    pullGarminBtn.addEventListener("click", async () => {
+      const ghPat = LIVE_TELEMETRY?.keys?.github_pat;
+      if (!ghPat) {
+        alert("GitHub sync token not yet synced into data.enc.json. Please wait for the next scheduled run or trigger once.");
+        return;
+      }
+
+      pullGarminBtn.disabled = true;
+      const setBtn = (txt) => { pullGarminBtn.innerHTML = txt; };
+      setBtn(`<span class="animate-spin inline-block">⏳</span> Triggering Sync...`);
+
+      const ghHeaders = {
+        "Authorization": `Bearer ${ghPat}`,
+        "Accept": "application/vnd.github+json",
+        "Content-Type": "application/json"
+      };
+
+      try {
+        const startTime = Date.now();
+        const dispResp = await fetch("https://api.github.com/repos/NateTHEgreatest33/mtb-training-sync/actions/workflows/sync.yml/dispatches", {
+          method: "POST",
+          headers: ghHeaders,
+          body: JSON.stringify({ ref: "main" })
+        });
+        if (!dispResp.ok) throw new Error(`Trigger failed (${dispResp.status})`);
+
+        setBtn(`<span class="animate-spin inline-block">⏳</span> Pulling Garmin (~15s)...`);
+
+        // Poll latest run until completed
+        let completed = false;
+        for (let attempt = 0; attempt < 24; attempt++) {
+          await new Promise(r => setTimeout(r, 3000));
+          const runResp = await fetch(`https://api.github.com/repos/NateTHEgreatest33/mtb-training-sync/actions/runs?per_page=1&t=${Date.now()}`, { headers: ghHeaders });
+          const runData = await runResp.json();
+          const latestRun = runData?.workflow_runs?.[0];
+          if (latestRun && new Date(latestRun.created_at).getTime() >= startTime - 15000 && latestRun.status === "completed") {
+            completed = true;
+            break;
+          }
+        }
+        if (!completed) throw new Error("Sync timed out; refresh in a moment.");
+
+        setBtn(`<span class="animate-spin inline-block">⏳</span> Decrypting...`);
+        const fileResp = await fetch(`https://api.github.com/repos/NateTHEgreatest33/mtb-training-dashboard/contents/data.enc.json?t=${Date.now()}`, { headers: ghHeaders });
+        const fileMeta = await fileResp.json();
+        const encJson = JSON.parse(atob(fileMeta.content.replace(/\n/g, "")));
+        const freshData = await decryptPayload(encJson, CURRENT_PASSWORD);
+
+        LIVE_TELEMETRY = freshData;
+        initDashboard(freshData, encJson.updated_at);
+        setBtn(`✅ Synced!`);
+        setTimeout(() => setBtn(`<span>🔄</span> Sync Garmin`), 3000);
+      } catch (err) {
+        alert("Sync error: " + err.message);
+        setBtn(`<span>🔄</span> Sync Garmin`);
+      } finally {
+        pullGarminBtn.disabled = false;
+      }
+    });
 
     // --- Dashboard Data & Rendering ---
     const DEFAULT_WEEKS = {

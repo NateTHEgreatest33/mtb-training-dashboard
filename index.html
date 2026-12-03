@@ -67,8 +67,8 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <button id="pullGarminBtn" class="px-3 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer">
-          <span>🔄</span> Sync Garmin
+        <button id="pullGarminBtn" title="Pulls latest Garmin Sleep/HRV/Rides + Intervals.icu 30-day chart" class="px-3 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer">
+          <span>🔄</span> Sync All
         </button>
         <button id="resetWeekBtn" class="px-3 py-2 bg-slate-950 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800 rounded-lg text-xs font-medium transition cursor-pointer">
           Reset Week
@@ -351,7 +351,7 @@
         });
         if (!dispResp.ok) throw new Error(`Trigger failed (${dispResp.status})`);
 
-        setBtn(`<span class="animate-spin inline-block">⏳</span> Pulling Garmin (~15s)...`);
+        setBtn(`<span class="animate-spin inline-block">⏳</span> Syncing Garmin &amp; Intervals (~15s)...`);
 
         // Poll latest run until completed
         let completed = false;
@@ -376,10 +376,10 @@
         LIVE_TELEMETRY = freshData;
         initDashboard(freshData, encJson.updated_at);
         setBtn(`✅ Synced!`);
-        setTimeout(() => setBtn(`<span>🔄</span> Sync Garmin`), 3000);
+        setTimeout(() => setBtn(`<span>🔄</span> Sync All`), 3000);
       } catch (err) {
         alert("Sync error: " + err.message);
-        setBtn(`<span>🔄</span> Sync Garmin`);
+        setBtn(`<span>🔄</span> Sync All`);
       } finally {
         pullGarminBtn.disabled = false;
       }

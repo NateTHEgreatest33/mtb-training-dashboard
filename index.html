@@ -473,6 +473,32 @@
       }
     }
 
+    function getMiniBarHtml(item, compact = false) {
+      const hWrap = compact ? "h-4 mt-1.5 p-0.5 gap-0.5" : "h-7 my-2.5 p-1 gap-1";
+      const h1 = compact ? "h-1" : "h-2";
+      const h2 = compact ? "h-2" : "h-4";
+      const h3 = compact ? "h-2.5" : "h-5";
+      const h4 = compact ? "h-3" : "h-6";
+
+      if (item.type === "intervals") {
+        const isSurge = item.title.toLowerCase().includes("surge");
+        return isSurge
+          ? `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div><div class="w-1/4 ${h2} bg-green-500 rounded-sm"></div><div class="w-1/12 ${h4} bg-red-500 rounded-sm"></div><div class="w-1/4 ${h2} bg-green-500 rounded-sm"></div><div class="w-1/12 ${h4} bg-red-500 rounded-sm"></div><div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div></div>`
+          : `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div><div class="w-1/4 ${h3} bg-green-500 rounded-sm"></div><div class="w-1/12 ${h1} bg-slate-400/70 rounded-sm"></div><div class="w-1/4 ${h3} bg-yellow-500 rounded-sm"></div><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div></div>`;
+      }
+      if (item.type === "endurance" || item.type === "long") {
+        return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div><div class="w-3/5 ${h2} bg-blue-500 rounded-sm"></div><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div></div>`;
+      }
+      if (item.type === "gym") {
+        return compact
+          ? `<div class="h-4 mt-1.5 bg-amber-500/10 rounded border border-amber-500/20 flex items-center justify-center text-[8px] font-mono text-amber-400 font-bold">🏋️‍♂️ LIFT</div>`
+          : `<div class="flex items-center justify-center gap-1.5 h-7 my-2.5 bg-amber-500/5 rounded-md border border-amber-500/20 text-[10px] font-mono text-amber-400 font-bold">🏋️‍♂️ FULL BODY</div>`;
+      }
+      return compact
+        ? `<div class="h-4 mt-1.5 bg-slate-800/40 rounded border border-slate-800 flex items-center justify-center text-[8px] font-mono text-slate-400">💤 OFF</div>`
+        : `<div class="flex items-center justify-center h-7 my-2.5 bg-slate-800/40 rounded-md border border-slate-800 text-[10px] font-mono text-slate-400">💤 REST</div>`;
+    }
+
     function renderBoard() {
       const boardGrid = document.getElementById("boardGrid");
       boardGrid.innerHTML = "";
@@ -508,19 +534,7 @@
         card.draggable = true;
         card.className = "p-3 rounded-xl bg-slate-900 border border-slate-800 shadow-sm cursor-grab active:cursor-grabbing hover:border-blue-500/60 transition group flex flex-col justify-between h-full";
 
-        let miniBar = "";
-        if (item.type === "intervals") {
-          const isSurge = item.title.toLowerCase().includes("surge");
-          miniBar = isSurge
-            ? `<div class="flex items-end gap-1 h-7 my-2.5 p-1 bg-slate-950 rounded-md border border-slate-800"><div class="w-1/6 h-2 bg-slate-400 rounded-sm"></div><div class="w-1/4 h-4 bg-green-500 rounded-sm"></div><div class="w-1/12 h-6 bg-red-500 rounded-sm"></div><div class="w-1/4 h-4 bg-green-500 rounded-sm"></div><div class="w-1/12 h-6 bg-red-500 rounded-sm"></div><div class="w-1/6 h-2 bg-slate-400 rounded-sm"></div></div>`
-            : `<div class="flex items-end gap-1 h-7 my-2.5 p-1 bg-slate-950 rounded-md border border-slate-800"><div class="w-1/5 h-2 bg-slate-400 rounded-sm"></div><div class="w-1/4 h-5 bg-green-500 rounded-sm"></div><div class="w-1/12 h-2 bg-slate-400/70 rounded-sm"></div><div class="w-1/4 h-5 bg-yellow-500 rounded-sm"></div><div class="w-1/5 h-2 bg-slate-400 rounded-sm"></div></div>`;
-        } else if (item.type === "endurance" || item.type === "long") {
-          miniBar = `<div class="flex items-end gap-1 h-7 my-2.5 p-1 bg-slate-950 rounded-md border border-slate-800"><div class="w-1/5 h-2 bg-slate-400 rounded-sm"></div><div class="w-3/5 h-4 bg-blue-500 rounded-sm"></div><div class="w-1/5 h-2 bg-slate-400 rounded-sm"></div></div>`;
-        } else if (item.type === "gym") {
-          miniBar = `<div class="flex items-center justify-center gap-1.5 h-7 my-2.5 bg-amber-500/5 rounded-md border border-amber-500/20 text-[10px] font-mono text-amber-400 font-bold">🏋️‍♂️ FULL BODY</div>`;
-        } else {
-          miniBar = `<div class="flex items-center justify-center h-7 my-2.5 bg-slate-800/40 rounded-md border border-slate-800 text-[10px] font-mono text-slate-400">💤 REST</div>`;
-        }
+        let miniBar = getMiniBarHtml(item, false);
 
         card.innerHTML = `
           <div>
@@ -684,6 +698,7 @@
             <div class="mt-1 p-1.5 rounded-lg border text-[10px] leading-tight ${pCol}">
               <div class="font-bold truncate">${item.title}</div>
               <div class="font-mono text-[9px] opacity-80 mt-0.5">${item.duration}${item.pwr !== 'N/A' ? ' • ' + item.pwr : ''}</div>
+              ${getMiniBarHtml(item, true)}
             </div>`;
           cell.addEventListener("click", () => openInspector(item));
         }

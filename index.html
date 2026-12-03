@@ -81,14 +81,27 @@
 
     <!-- Week Navigation & Summary Stats -->
     <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
-      <div class="flex items-center gap-2">
-        <label class="text-xs font-semibold text-slate-400">Block 1 Base:</label>
-        <select id="weekSelector" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
-          <option value="1">Week 1 (Nov 23 – Nov 29) — Thanksgiving Adapted</option>
-          <option value="2">Week 2 (Nov 30 – Dec 6) — Sweet Spot Progression</option>
-          <option value="3">Week 3 (Dec 7 – Dec 13) — Peak Volume Block</option>
-          <option value="4">Week 4 (Dec 14 – Dec 20) — Scheduled Deload</option>
-        </select>
+      <div class="flex flex-wrap items-center gap-3">
+        <!-- View Toggle: Week | Month -->
+        <div class="inline-flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-xs font-semibold">
+          <button id="viewWeekBtn" class="px-2.5 py-1 rounded-md bg-blue-600 text-white transition cursor-pointer">Week</button>
+          <button id="viewMonthBtn" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer">Month</button>
+        </div>
+
+        <div id="weekPickerWrap" class="flex items-center gap-2">
+          <select id="weekSelector" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
+            <option value="1">Week 1 (Nov 23 – Nov 29) — Thanksgiving Adapted</option>
+            <option value="2">Week 2 (Nov 30 – Dec 6) — Sweet Spot Progression</option>
+            <option value="3">Week 3 (Dec 7 – Dec 13) — Peak Volume Block</option>
+            <option value="4">Week 4 (Dec 14 – Dec 20) — Scheduled Deload</option>
+          </select>
+        </div>
+
+        <div id="monthPickerWrap" class="hidden flex items-center gap-2">
+          <button id="prevMonthBtn" class="px-2 py-1 rounded bg-slate-950 border border-slate-800 text-xs hover:bg-slate-800 cursor-pointer">◀</button>
+          <span id="monthLabel" class="text-xs font-bold text-white min-w-[110px] text-center">December 2026</span>
+          <button id="nextMonthBtn" class="px-2 py-1 rounded bg-slate-950 border border-slate-800 text-xs hover:bg-slate-800 cursor-pointer">▶</button>
+        </div>
       </div>
       
       <div class="flex items-center gap-3 text-xs font-mono">
@@ -103,6 +116,14 @@
 
     <!-- 7-Day Interactive Board -->
     <div id="boardGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3 min-h-[380px]"></div>
+
+    <!-- Full Month Calendar View -->
+    <div id="monthContainer" class="hidden space-y-2">
+      <div class="grid grid-cols-7 gap-2 text-center text-[10px] font-mono font-bold text-slate-400 uppercase pb-1">
+        <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+      </div>
+      <div id="monthGrid" class="grid grid-cols-7 gap-2"></div>
+    </div>
 
     <!-- Bottom Analytics Row -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-1">
@@ -181,16 +202,33 @@
     </div>
   </div>
 
-  <!-- Modal: Resync Prompt -->
+  <!-- Modal: Gemini AI Re-Adapt & Intervals.icu Push -->
   <div id="resyncModal" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="relative w-full max-w-lg bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-5 space-y-3">
+    <div class="relative w-full max-w-xl bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-5 space-y-4 max-h-[90vh] flex flex-col">
       <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
-        <h3 class="text-sm font-bold text-white">🔄 Resync &amp; Re-Adapt Schedule</h3>
+        <h3 class="text-sm font-bold text-white flex items-center gap-2"><span>🧠</span> Gemini AI Coach — Re-Adapt &amp; Sync</h3>
         <button id="closeResyncBtn" class="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer">✕</button>
       </div>
-      <p class="text-xs text-slate-400">Paste this into Antigravity chat to re-adapt your workouts and sync Zwift + Intervals.icu:</p>
-      <textarea id="resyncText" readonly rows="9" class="w-full p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 font-mono text-[11px] focus:outline-none select-all"></textarea>
-      <div class="flex justify-end"><button id="copyResyncBtn" class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold cursor-pointer">Copy to Clipboard</button></div>
+      <div id="aiAdaptBody" class="space-y-3 overflow-y-auto text-xs">
+        <div id="aiLoading" class="py-8 text-center space-y-2 text-slate-400">
+          <div class="w-6 h-6 mx-auto border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+          <p class="font-mono">Evaluating Garmin vitals + rescheduled week with Gemini 2.5 Flash...</p>
+        </div>
+        <div id="aiResult" class="hidden space-y-3">
+          <div class="p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-slate-200 leading-relaxed">
+            <strong class="text-blue-400 block mb-1">Coach Assessment:</strong>
+            <p id="aiCoachNote"></p>
+          </div>
+          <div id="aiAdjustmentsList" class="space-y-1.5"></div>
+          <div id="pushStatusMsg" class="hidden p-2.5 rounded-lg text-xs font-mono"></div>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+        <button id="copyResyncBtn" class="px-3 py-1.5 bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800 rounded-lg text-xs cursor-pointer">Copy Text Summary</button>
+        <button id="pushIntervalsBtn" class="hidden px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer">
+          Apply &amp; Push to Intervals.icu (Zwift + Garmin)
+        </button>
+      </div>
     </div>
   </div>
 
@@ -543,17 +581,233 @@
     document.getElementById("weekSelector").addEventListener("change", e => { currentWeek = e.target.value; renderBoard(); });
     document.getElementById("resetWeekBtn").addEventListener("click", () => { scheduleData[currentWeek] = JSON.parse(JSON.stringify(DEFAULT_WEEKS[currentWeek])); saveSchedule(); renderBoard(); });
 
+    // --- Week / Month View Toggle & Calendar Renderer ---
+    let activeView = "week";
+    let viewYear = now.getFullYear();
+    let viewMonth = now.getMonth();
+
+    const viewWeekBtn = document.getElementById("viewWeekBtn");
+    const viewMonthBtn = document.getElementById("viewMonthBtn");
+    const boardGridEl = document.getElementById("boardGrid");
+    const monthContainer = document.getElementById("monthContainer");
+    const weekPickerWrap = document.getElementById("weekPickerWrap");
+    const monthPickerWrap = document.getElementById("monthPickerWrap");
+
+    function setView(mode) {
+      activeView = mode;
+      if (mode === "week") {
+        viewWeekBtn.className = "px-2.5 py-1 rounded-md bg-blue-600 text-white transition cursor-pointer";
+        viewMonthBtn.className = "px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer";
+        boardGridEl.classList.remove("hidden");
+        weekPickerWrap.classList.remove("hidden");
+        monthContainer.classList.add("hidden");
+        monthPickerWrap.classList.add("hidden");
+      } else {
+        viewMonthBtn.className = "px-2.5 py-1 rounded-md bg-blue-600 text-white transition cursor-pointer";
+        viewWeekBtn.className = "px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer";
+        boardGridEl.classList.add("hidden");
+        weekPickerWrap.classList.add("hidden");
+        monthContainer.classList.remove("hidden");
+        monthPickerWrap.classList.remove("hidden");
+        renderMonthView();
+      }
+    }
+
+    viewWeekBtn.addEventListener("click", () => setView("week"));
+    viewMonthBtn.addEventListener("click", () => setView("month"));
+    document.getElementById("prevMonthBtn").addEventListener("click", () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } renderMonthView(); });
+    document.getElementById("nextMonthBtn").addEventListener("click", () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } renderMonthView(); });
+
+    function renderMonthView() {
+      const FULL_MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+      document.getElementById("monthLabel").textContent = `${FULL_MONTHS[viewMonth]} ${viewYear}`;
+      const grid = document.getElementById("monthGrid");
+      grid.innerHTML = "";
+
+      const byIso = {};
+      Object.values(scheduleData).forEach(wList => wList.forEach(item => { byIso[item.iso] = item; }));
+
+      const firstDay = new Date(viewYear, viewMonth, 1);
+      const startOffset = (firstDay.getDay() + 6) % 7;
+      const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+      const todayIso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+
+      for (let i = 0; i < startOffset; i++) {
+        grid.innerHTML += `<div class="min-h-[82px] rounded-xl bg-slate-950/30 border border-slate-900"></div>`;
+      }
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const item = byIso[iso];
+        const isToday = iso === todayIso;
+        const isDone = completedDatesSet.has(iso);
+
+        const cell = document.createElement("div");
+        cell.className = `min-h-[82px] p-2 rounded-xl border flex flex-col justify-between transition ${
+          isToday ? "bg-blue-500/10 border-blue-500 ring-1 ring-blue-500/40" : "bg-slate-950/70 border-slate-800"
+        } ${item ? "hover:border-blue-500/60 cursor-pointer" : ""}`;
+
+        let pillHtml = "";
+        if (item) {
+          const pillColors = {
+            intervals: "bg-yellow-500/15 text-yellow-300 border-yellow-500/30",
+            endurance: "bg-blue-500/15 text-blue-300 border-blue-500/30",
+            long: "bg-blue-500/20 text-blue-200 border-blue-500/40",
+            gym: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+            rest: "bg-slate-800/70 text-slate-400 border-slate-700"
+          };
+          const pCol = pillColors[item.type] || pillColors.endurance;
+          pillHtml = `
+            <div class="mt-1 p-1.5 rounded-lg border text-[10px] leading-tight ${pCol}">
+              <div class="font-bold truncate">${item.title}</div>
+              <div class="font-mono text-[9px] opacity-80 mt-0.5">${item.duration}${item.pwr !== 'N/A' ? ' • ' + item.pwr : ''}</div>
+            </div>`;
+          cell.addEventListener("click", () => openInspector(item));
+        }
+
+        cell.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-mono font-bold ${isToday ? 'text-blue-400' : 'text-slate-400'}">${d}</span>
+            ${isDone ? '<span class="text-[10px] text-emerald-400 font-bold">✓</span>' : isToday ? '<span class="text-[8px] font-bold bg-blue-600 text-white px-1 rounded">TODAY</span>' : ''}
+          </div>
+          ${pillHtml}
+        `;
+        grid.appendChild(cell);
+      }
+    }
+
+    // --- Gemini AI Auto-Adapt & Intervals.icu Direct Push ---
     const resyncModal = document.getElementById("resyncModal");
-    const resyncText = document.getElementById("resyncText");
+    const aiLoading = document.getElementById("aiLoading");
+    const aiResult = document.getElementById("aiResult");
+    const aiCoachNote = document.getElementById("aiCoachNote");
+    const aiAdjustmentsList = document.getElementById("aiAdjustmentsList");
+    const pushIntervalsBtn = document.getElementById("pushIntervalsBtn");
+    const pushStatusMsg = document.getElementById("pushStatusMsg");
+    let latestAdaptedEvents = [];
+    let fallbackSummaryText = "";
+
     document.getElementById("closeResyncBtn").addEventListener("click", () => resyncModal.classList.add("hidden"));
-    document.getElementById("syncZwiftBtn").addEventListener("click", () => {
+
+    document.getElementById("copyResyncBtn").addEventListener("click", () => {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(fallbackSummaryText).catch(() => {});
+      document.getElementById("copyResyncBtn").textContent = "✓ Copied!";
+      setTimeout(() => { document.getElementById("copyResyncBtn").textContent = "Copy Text Summary"; }, 2000);
+    });
+
+    document.getElementById("syncZwiftBtn").addEventListener("click", async () => {
       const current = scheduleData[currentWeek] || [];
-      let prompt = `🔄 Resync & Re-Adapt Week ${currentWeek}:\n\nUpdated Week ${currentWeek} Schedule:\n`;
-      current.forEach(item => { prompt += `- ${item.day} (${item.date}): ${item.title} [${item.duration}${item.pwr !== 'N/A' ? ' @ ' + item.pwr : ''}]\n`; });
-      prompt += `\nPlease review this rescheduled week and sync my Zwift + Intervals.icu calendar!`;
-      resyncText.value = prompt;
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(prompt).catch(() => {});
+      fallbackSummaryText = `🔄 Week ${currentWeek} Schedule:\n` + current.map(i => `- ${i.day} (${i.iso}): ${i.title} [${i.duration}]`).join("\n");
+
       resyncModal.classList.remove("hidden");
+      aiLoading.classList.remove("hidden");
+      aiResult.classList.add("hidden");
+      pushIntervalsBtn.classList.add("hidden");
+      pushStatusMsg.classList.add("hidden");
+
+      const geminiKey = LIVE_TELEMETRY?.keys?.gemini;
+      if (!geminiKey) {
+        aiLoading.classList.add("hidden");
+        aiResult.classList.remove("hidden");
+        aiCoachNote.textContent = "Gemini API key not yet synced into data.enc.json. Run your GitHub Actions sync once, or copy the text summary below!";
+        return;
+      }
+
+      const vitals = LIVE_TELEMETRY?.garmin?.vitals || {};
+      const intervalsLatest = LIVE_TELEMETRY?.intervals?.latest || {};
+
+      const sysPrompt = `You are an elite MTB/Gravel cycling coach. Athlete: Training for Unbound 100 & Iceman Cometh, indoor FTP ~250W, 2x full-body lifting.
+Today's Garmin Vitals: Sleep ${vitals.sleep_hrs}h (Score ${vitals.sleep_score}), RHR ${vitals.rhr} bpm, HRV ${vitals.hrv_status} (${vitals.hrv_avg}ms).
+Intervals.icu Load: CTL ${intervalsLatest.ctl}, ATL ${intervalsLatest.atl}, Form ${intervalsLatest.tsb}.
+Current Week ${currentWeek} Schedule (user may have dragged/swapped days):
+${current.map(i => `${i.iso} (${i.day}): ${i.title} | type=${i.type} | duration=${i.duration} | pwr=${i.pwr}`).join("\n")}
+
+Evaluate this layout for recovery/lifting conflicts. Return STRICT JSON ONLY (no markdown fences) with:
+{
+  "coach_note": "2-3 sentence concise assessment & advice",
+  "adjustments": [
+    { "iso": "YYYY-MM-DD", "title": "Workout Title", "duration": "60 min", "pwr": "165W (66%)", "reason": "Why adjusted", "zwo_xml": "<workout_file><name>...</name><sportType>bike</sportType><workout><Warmup Duration=\\"600\\" PowerLow=\\"0.50\\" PowerHigh=\\"0.68\\"/><SteadyState Duration=\\"2400\\" Power=\\"0.68\\"/><Cooldown Duration=\\"600\\" PowerLow=\\"0.65\\" PowerHigh=\\"0.45\\"/></workout></workout_file>" }
+  ]
+}
+Only include adjustments for cycling days that need tweaking or syncing to Zwift/Intervals.icu.`;
+
+      try {
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: sysPrompt }] }],
+            generationConfig: { responseMimeType: "application/json", temperature: 0.3 }
+          })
+        });
+        const resJson = await resp.json();
+        const rawText = resJson?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+        const parsed = JSON.parse(rawText);
+
+        aiCoachNote.textContent = parsed.coach_note || "Schedule looks balanced!";
+        latestAdaptedEvents = parsed.adjustments || [];
+        aiAdjustmentsList.innerHTML = latestAdaptedEvents.map(adj => `
+          <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
+            <div class="flex justify-between font-bold text-slate-200"><span>${adj.iso}: ${adj.title}</span><span class="text-blue-400 font-mono">${adj.duration} • ${adj.pwr}</span></div>
+            <p class="text-slate-400 mt-0.5">${adj.reason}</p>
+          </div>
+        `).join("") || `<p class="text-slate-400 italic">No adjustments needed—ready to push!</p>`;
+
+        if (LIVE_TELEMETRY?.keys?.intervals && latestAdaptedEvents.length > 0) {
+          pushIntervalsBtn.classList.remove("hidden");
+        }
+      } catch (err) {
+        aiCoachNote.textContent = "Error calling Gemini API: " + err.message;
+      } finally {
+        aiLoading.classList.add("hidden");
+        aiResult.classList.remove("hidden");
+      }
+    });
+
+    pushIntervalsBtn.addEventListener("click", async () => {
+      const intervalsKey = LIVE_TELEMETRY?.keys?.intervals;
+      if (!intervalsKey || !latestAdaptedEvents.length) return;
+      pushIntervalsBtn.disabled = true;
+      pushIntervalsBtn.textContent = "Pushing to Intervals.icu...";
+
+      const eventsPayload = latestAdaptedEvents.filter(a => a.zwo_xml).map(adj => {
+        Object.values(scheduleData).forEach(wList => {
+          const match = wList.find(x => x.iso === adj.iso);
+          if (match) { match.title = adj.title; match.duration = adj.duration; match.pwr = adj.pwr; }
+        });
+        return {
+          category: "WORKOUT",
+          start_date_local: `${adj.iso}T00:00:00`,
+          type: "Ride",
+          external_id: `antigravity_${adj.iso}`,
+          filename: `adapted_${adj.iso}.zwo`,
+          name: adj.title,
+          file_contents: adj.zwo_xml
+        };
+      });
+
+      try {
+        const auth = btoa(`API_KEY:${intervalsKey}`);
+        const resp = await fetch("https://intervals.icu/api/v1/athlete/0/events/bulk?upsert=true", {
+          method: "POST",
+          headers: { "Authorization": `Basic ${auth}`, "Content-Type": "application/json" },
+          body: JSON.stringify(eventsPayload)
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        saveSchedule();
+        renderBoard();
+        if (activeView === "month") renderMonthView();
+        pushStatusMsg.className = "p-2.5 rounded-lg text-xs font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30";
+        pushStatusMsg.textContent = `✅ Pushed ${eventsPayload.length} workout(s) to Intervals.icu -> Zwift & Garmin Fenix 8 Pro!`;
+        pushStatusMsg.classList.remove("hidden");
+      } catch (err) {
+        pushStatusMsg.className = "p-2.5 rounded-lg text-xs font-mono bg-red-500/15 text-red-400 border border-red-500/30";
+        pushStatusMsg.textContent = "❌ Push failed: " + err.message;
+        pushStatusMsg.classList.remove("hidden");
+      } finally {
+        pushIntervalsBtn.disabled = false;
+        pushIntervalsBtn.textContent = "Apply & Push to Intervals.icu (Zwift + Garmin)";
+      }
     });
 
     function renderIntervalsChart(history) {

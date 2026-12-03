@@ -106,9 +106,10 @@
         </div>
       </div>
       
-      <div class="flex items-center gap-3 text-xs font-mono">
+      <div class="flex flex-wrap items-center gap-2.5 text-xs font-mono">
         <span class="text-slate-400">WEEKLY TOTALS:</span>
         <span class="px-2.5 py-1 rounded bg-slate-950 border border-slate-800"><strong id="totalHours" class="text-blue-400">0 hrs</strong> bike</span>
+        <span class="px-2.5 py-1 rounded bg-slate-950 border border-slate-800"><strong id="totalTss" class="text-purple-400">0</strong> TSS</span>
         <span class="px-2.5 py-1 rounded bg-slate-950 border border-slate-800"><strong id="totalLifts" class="text-amber-400">0</strong> lifts</span>
         <span class="px-2.5 py-1 rounded bg-slate-950 border border-slate-800"><strong id="totalCalories" class="text-emerald-400">0</strong> kcal</span>
       </div>
@@ -442,16 +443,56 @@
       checkGuardrails();
     }
 
+    function estimateTss(item) {
+      if (typeof item.tss === "number") return item.tss;
+      if (item.type === "rest" || item.type === "gym") return 0;
+      const mins = parseInt(item.duration) || 0;
+      if (mins <= 0) return 0;
+      const t = item.title.toLowerCase();
+      if (t.includes("sweet spot")) return Math.round((mins / 60) * 70);
+      if (t.includes("surge") || t.includes("tempo")) return Math.round((mins / 60) * 72);
+      if (t.includes("opener")) return Math.round((mins / 60) * 60);
+      return Math.round((mins / 60) * 46); // Zone 2 @ ~0.68 IF -> ~46 TSS/hr
+    }
+
+    function computeFutureFormMap() {
+      const latest = LIVE_TELEMETRY?.intervals?.latest;
+      if (!latest || latest.ctl == null || latest.atl == null) return { map: {}, futurePts: [] };
+      let ctl = latest.ctl, atl = latest.atl;
+      const todayIso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+
+      // Flatten all scheduled days sorted by ISO >= todayIso
+      const allDays = [];
+      Object.values(scheduleData).forEach(w => w.forEach(d => allDays.push(d)));
+      allDays.sort((a, b) => a.iso.localeCompare(b.iso));
+
+      const map = {};
+      const futurePts = [];
+      allDays.forEach(item => {
+        if (item.iso >= todayIso && futurePts.length < 10) {
+          const tss = estimateTss(item);
+          ctl = ctl * (41 / 42) + tss * (1 / 42);
+          atl = atl * (6 / 7) + tss * (1 / 7);
+          const tsb = Math.round((ctl - atl) * 10) / 10;
+          map[item.iso] = { tss, ctl: Math.round(ctl * 10) / 10, atl: Math.round(atl * 10) / 10, tsb };
+          futurePts.push({ date: item.iso, ctl: map[item.iso].ctl, atl: map[item.iso].atl, tsb, projected: true });
+        }
+      });
+      return { map, futurePts };
+    }
+
     function calculateTotals() {
       const week = scheduleData[currentWeek] || [];
-      let totalMins = 0, totalLifts = 0, totalCals = 0;
+      let totalMins = 0, totalLifts = 0, totalCals = 0, totalTss = 0;
       week.forEach(w => {
         const mins = parseInt(w.duration) || 0;
         if (w.type === "gym") totalLifts++;
         else totalMins += mins;
+        totalTss += estimateTss(w);
         totalCals += parseInt((w.burn || "").replace(/[^0-9]/g, "")) || 0;
       });
       document.getElementById("totalHours").textContent = (totalMins / 60).toFixed(1) + " hrs";
+      document.getElementById("totalTss").textContent = "~" + totalTss;
       document.getElementById("totalLifts").textContent = totalLifts;
       document.getElementById("totalCalories").textContent = "~" + totalCals.toLocaleString() + " kcal";
     }
@@ -505,11 +546,18 @@
       const boardGrid = document.getElementById("boardGrid");
       boardGrid.innerHTML = "";
       const week = scheduleData[currentWeek] || [];
+      const { map: projMap } = computeFutureFormMap();
 
       week.forEach((item, index) => {
         const config = TYPE_COLORS[item.type] || TYPE_COLORS.endurance;
         const isToday = item.date === todayStr;
         const isDone = completedDatesSet.has(item.iso);
+        const tss = estimateTss(item);
+        const proj = projMap[item.iso];
+        const tssText = item.type === "gym" ? "~25 Gym Load" : `+${tss} TSS`;
+        const formBadgeHtml = proj
+          ? `<span class="${proj.tsb <= -10 && proj.tsb >= -30 ? 'text-emerald-400' : proj.tsb < -30 ? 'text-red-400' : 'text-slate-300'}">→ ${proj.tsb}</span>`
+          : `<span>${item.burn !== "0 kcal" ? item.burn : "Off"}</span>`;
 
         const col = document.createElement("div");
         col.className = isToday
@@ -548,8 +596,8 @@
             ${miniBar}
           </div>
           <div class="pt-2 border-t border-slate-800 flex items-center justify-between text-[10px] font-mono text-slate-400">
-            <span>${item.pwr !== "N/A" ? item.pwr : "Strength"}</span>
-            <span>${item.burn !== "0 kcal" ? item.burn : "Off"}</span>
+            <span class="${tss > 0 ? 'text-purple-400 font-semibold' : ''}">${tssText}</span>
+            ${formBadgeHtml}
           </div>
         `;
 
@@ -573,6 +621,7 @@
             weekList[toIndex].day = tDay; weekList[toIndex].date = tDate; weekList[toIndex].iso = tIso;
             weekList[fromIndex] = weekList[toIndex]; weekList[toIndex] = temp;
             saveSchedule(); renderBoard();
+            if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
           }
         });
         boardGrid.appendChild(col);
@@ -893,41 +942,47 @@ Only include adjustments for cycling days that need tweaking or syncing to Zwift
 
       readout.innerHTML = `Latest (${latest.date}): <strong class="text-blue-400">CTL ${ctl}</strong> • <strong class="text-purple-400">ATL ${atl}</strong> • <strong class="text-emerald-400">Form ${tsb}</strong>`;
 
-      // Dual-Panel SVG: Top = CTL & ATL, Bottom = Zoomed Form (TSB) Zones
+      // Combine 30-day history + 7-day future projection from scheduled workouts
+      const { futurePts } = computeFutureFormMap();
+      const combined = [...history, ...futurePts.slice(0, 7)];
+      const splitIdx = history.length - 1;
+
       const W = 640, H = 220, PAD_L = 34, PAD_R = 12;
       const plotW = W - PAD_L - PAD_R;
-      const xFor = i => PAD_L + (i / Math.max(1, history.length - 1)) * plotW;
+      const xFor = i => PAD_L + (i / Math.max(1, combined.length - 1)) * plotW;
 
-      // Panel 1 (Top: y=10..105) -> CTL & ATL
       const P1_T = 10, P1_H = 92;
-      const loadVals = history.flatMap(d => [d.ctl, d.atl]);
+      const loadVals = combined.flatMap(d => [d.ctl, d.atl]);
       const minL = Math.max(0, Math.min(...loadVals) - 5), maxL = Math.max(...loadVals) + 5;
       const y1For = v => P1_T + ((maxL - v) / (maxL - minL || 1)) * P1_H;
-      const makePath1 = key => history.map((d, i) => `${i === 0 ? 'M' : 'L'}${xFor(i).toFixed(1)},${y1For(d[key]).toFixed(1)}`).join(" ");
+      const makeSlicePath1 = (key, start, end) => combined.slice(start, end + 1).map((d, idx) => `${idx === 0 ? 'M' : 'L'}${xFor(start + idx).toFixed(1)},${y1For(d[key]).toFixed(1)}`).join(" ");
 
-      // Panel 2 (Bottom: y=120..208) -> Form (TSB) from +15 down to -35
       const P2_T = 120, P2_H = 86;
       const minF = -35, maxF = 15;
       const clampF = v => Math.max(minF, Math.min(maxF, v));
       const y2For = v => P2_T + ((maxF - clampF(v)) / (maxF - minF)) * P2_H;
-      const makePath2 = () => history.map((d, i) => `${i === 0 ? 'M' : 'L'}${xFor(i).toFixed(1)},${y2For(d.tsb).toFixed(1)}`).join(" ");
+      const makeSlicePath2 = (start, end) => combined.slice(start, end + 1).map((d, idx) => `${idx === 0 ? 'M' : 'L'}${xFor(start + idx).toFixed(1)},${y2For(d.tsb).toFixed(1)}`).join(" ");
 
       const yFreshTop = y2For(15), yFreshBot = y2For(5);
       const yMaintBot = y2For(-10);
       const yProdBot = y2For(-30);
       const yRiskBot = y2For(-35);
 
-      const hoverCols = history.map((d, i) => `<rect x="${(xFor(i) - plotW / history.length / 2).toFixed(1)}" y="${P1_T}" width="${(plotW / history.length).toFixed(1)}" height="${P2_T + P2_H - P1_T}" fill="transparent" class="cursor-crosshair" onmouseenter="showChartTip(${i})"/>`).join("");
+      const hoverCols = combined.map((d, i) => `<rect x="${(xFor(i) - plotW / combined.length / 2).toFixed(1)}" y="${P1_T}" width="${(plotW / combined.length).toFixed(1)}" height="${P2_T + P2_H - P1_T}" fill="transparent" class="cursor-crosshair" onmouseenter="showChartTip(${i})"/>`).join("");
 
       container.innerHTML = `
         <svg viewBox="0 0 ${W} ${H}" class="w-full h-56 overflow-visible">
           <!-- Panel 1: CTL & ATL -->
           <text x="2" y="${P1_T + 8}" fill="#94a3b8" fill-opacity="0.6" font-size="8" font-family="monospace">${Math.round(maxL)}</text>
           <text x="2" y="${P1_T + P1_H}" fill="#94a3b8" fill-opacity="0.6" font-size="8" font-family="monospace">${Math.round(minL)}</text>
-          <path d="${makePath1('atl')}" fill="none" stroke="#a855f7" stroke-width="2" stroke-opacity="0.9" />
-          <path d="${makePath1('ctl')}" fill="none" stroke="#3b82f6" stroke-width="2.5" />
-          <circle cx="${xFor(history.length - 1)}" cy="${y1For(ctl)}" r="3.5" fill="#3b82f6" />
-          <circle cx="${xFor(history.length - 1)}" cy="${y1For(atl)}" r="3.5" fill="#a855f7" />
+          <path d="${makeSlicePath1('atl', 0, splitIdx)}" fill="none" stroke="#a855f7" stroke-width="2" stroke-opacity="0.9" />
+          <path d="${makeSlicePath1('ctl', 0, splitIdx)}" fill="none" stroke="#3b82f6" stroke-width="2.5" />
+          ${combined.length > history.length ? `
+            <path d="${makeSlicePath1('atl', splitIdx, combined.length - 1)}" fill="none" stroke="#a855f7" stroke-width="2" stroke-dasharray="4,3" stroke-opacity="0.65" />
+            <path d="${makeSlicePath1('ctl', splitIdx, combined.length - 1)}" fill="none" stroke="#3b82f6" stroke-width="2" stroke-dasharray="4,3" stroke-opacity="0.7" />
+          ` : ''}
+          <circle cx="${xFor(splitIdx)}" cy="${y1For(ctl)}" r="3.5" fill="#3b82f6" />
+          <circle cx="${xFor(splitIdx)}" cy="${y1For(atl)}" r="3.5" fill="#a855f7" />
 
           <!-- Divider -->
           <line x1="${PAD_L}" y1="112" x2="${W - PAD_R}" y2="112" stroke="#334155" stroke-width="1" />
@@ -938,6 +993,10 @@ Only include adjustments for cycling days that need tweaking or syncing to Zwift
           <rect x="${PAD_L}" y="${yMaintBot}" width="${plotW}" height="${yProdBot - yMaintBot}" fill="#10b981" fill-opacity="0.22" />
           <rect x="${PAD_L}" y="${yProdBot}" width="${plotW}" height="${yRiskBot - yProdBot}" fill="#ef4444" fill-opacity="0.18" />
 
+          <!-- TODAY vertical marker -->
+          <line x1="${xFor(splitIdx)}" y1="${P1_T}" x2="${xFor(splitIdx)}" y2="${P2_T + P2_H}" stroke="#60a5fa" stroke-opacity="0.5" stroke-dasharray="3,3" />
+          <text x="${xFor(splitIdx)}" y="${P1_T + 8}" fill="#60a5fa" font-size="8" font-weight="bold" text-anchor="middle" font-family="monospace">TODAY</text>
+
           <!-- Zone Labels -->
           <text x="${PAD_L + 4}" y="${yFreshBot - 3}" fill="#60a5fa" fill-opacity="0.8" font-size="8" font-family="monospace">FRESH (+5)</text>
           <text x="${PAD_L + 4}" y="${yMaintBot - 3}" fill="#cbd5e1" fill-opacity="0.7" font-size="8" font-family="monospace">MAINTENANCE (+5 to -10)</text>
@@ -945,17 +1004,21 @@ Only include adjustments for cycling days that need tweaking or syncing to Zwift
           <text x="2" y="${yMaintBot + 3}" fill="#34d399" font-size="8" font-family="monospace">-10</text>
           <text x="2" y="${yProdBot + 3}" fill="#f87171" font-size="8" font-family="monospace">-30</text>
 
-          <!-- Form Curve -->
-          <path d="${makePath2()}" fill="none" stroke="#ffffff" stroke-width="2" />
-          <circle cx="${xFor(history.length - 1)}" cy="${y2For(tsb)}" r="4" fill="#10b981" stroke="#fff" stroke-width="1.5" />
+          <!-- Form Curve (Actual + 7-Day Dashed Projection) -->
+          <path d="${makeSlicePath2(0, splitIdx)}" fill="none" stroke="#ffffff" stroke-width="2" />
+          ${combined.length > history.length ? `
+            <path d="${makeSlicePath2(splitIdx, combined.length - 1)}" fill="none" stroke="#34d399" stroke-width="2" stroke-dasharray="4,3" />
+          ` : ''}
+          <circle cx="${xFor(splitIdx)}" cy="${y2For(tsb)}" r="4" fill="#10b981" stroke="#fff" stroke-width="1.5" />
 
           <g id="chartHoverLayer"></g>${hoverCols}
         </svg>`;
 
       window.showChartTip = idx => {
-        const d = history[idx]; if (!d) return;
+        const d = combined[idx]; if (!d) return;
         const cx = xFor(idx);
-        readout.innerHTML = `${d.date}: <strong class="text-blue-400">CTL ${d.ctl}</strong> • <strong class="text-purple-400">ATL ${d.atl}</strong> • <strong class="text-emerald-400">Form ${d.tsb}</strong>`;
+        const tag = d.projected ? `<span class="text-emerald-300">[PROJECTED]</span> ` : "";
+        readout.innerHTML = `${tag}${d.date}: <strong class="text-blue-400">CTL ${d.ctl}</strong> • <strong class="text-purple-400">ATL ${d.atl}</strong> • <strong class="text-emerald-400">Form ${d.tsb}</strong>`;
         document.getElementById("chartHoverLayer").innerHTML = `
           <line x1="${cx}" y1="${P1_T}" x2="${cx}" y2="${P2_T + P2_H}" stroke="#ffffff" stroke-opacity="0.35" stroke-dasharray="2,2" />
           <circle cx="${cx}" cy="${y1For(d.ctl)}" r="3.5" fill="#3b82f6" stroke="#fff" stroke-width="1" />

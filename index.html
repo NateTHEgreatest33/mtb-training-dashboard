@@ -851,29 +851,29 @@
 
     // --- Garmin-Calibrated Trail & Loop Permutations ---
     const TRAILS_DB = [
-      { id: "full-ski-csga", name: "Full CSGA + Full Ski Hill Loop", garmin: "Kent Co MTB (2026-07-03)", miles: 20.2, elev: 1990, mins: 141, density: 99, sand: true, flow: "Full Combo: Steep + Rolling", best: ["long","vo2","tempo"],
+      { id: "full-ski-csga", name: "Full CSGA + Full Ski Hill Loop", garmin: "Kent Co MTB (2026-07-03)", miles: 20.2, elev: 1990, mins: 141, density: 99, sand: true, dir: "Fixed (CCW)", flow: "Full Combo: Steep + Rolling", best: ["long","vo2","tempo"],
         tip: { long: "Cap Ski Hill pitches <250W; settle into 175–195W steady through CSGA.", tempo: "Push Ski Hill climbs @ 260–290W, hold 215–230W NP in CSGA.", vo2: "All-out 300W+ on Ski Hill kickers; recover 150–170W on CSGA rollers.", z2: "Use granny gear on Ski Hill (<220W).", recovery: "Too much vertical (1,990 ft)." } },
-      { id: "csga-conn", name: "CSGA + Ski Hill Connector (No Ski Loop)", garmin: "Kent Co MTB (Jul–Nov logs)", miles: 15.0, elev: 1450, mins: 92, density: 97, sand: true, flow: "Extended Rolling + Connector", best: ["tempo","z2","long"],
+      { id: "csga-conn", name: "CSGA + Ski Hill Connector (No Ski Loop)", garmin: "Kent Co MTB (Jul–Nov logs)", miles: 15.0, elev: 1450, mins: 92, density: 97, sand: true, dir: "Fixed", flow: "Extended Rolling + Connector", best: ["tempo","z2","long"],
         tip: { tempo: "Hold 215–235W NP across the rolling connector without redlining.", z2: "Steady 175–190W NP; avoids the steepest Ski Hill pitches.", long: "Great 1.5–2h dirt endurance option.", vo2: "Attack every punchy connector rise @ 290–330W.", recovery: "Too hilly for true recovery." } },
-      { id: "csga", name: "Cannonsburg State Game Area (CSGA Only)", garmin: "Kent Co MTB (Aug–Oct logs)", miles: 10.7, elev: 1000, mins: 70, density: 94, sand: true, flow: "Rolling Wooded Singletrack", best: ["z2","tempo"],
+      { id: "csga", name: "Cannonsburg State Game Area (CSGA Only)", garmin: "Kent Co MTB (Aug–Oct logs)", miles: 10.7, elev: 1000, mins: 70, density: 94, sand: true, dir: "Fixed (CCW)", flow: "Rolling Wooded Singletrack", best: ["z2","tempo"],
         tip: { z2: "1 Lap (~70m): Keep climbs <215W, target 170–185W NP.", tempo: "1.5 Laps (~100m): 215–235W NP across wooded benches.", vo2: "1 Lap: Hard 45s surges up every punchy rise.", long: "2 Laps (~2.3h) steady dirt volume.", recovery: "1 easy lap <170W NP." } },
-      { id: "ski-hill", name: "Cannonsburg Ski Hill Loop Only", garmin: "Kent Co MTB (Aug–Sep logs)", miles: 7.4, elev: 680, mins: 45, density: 92, sand: true, flow: "Steep & Gritty Kickers", best: ["vo2","tempo"],
+      { id: "ski-hill", name: "Cannonsburg Ski Hill Loop Only", garmin: "Kent Co MTB (Aug–Sep logs)", miles: 7.4, elev: 680, mins: 45, density: 92, sand: true, dir: "Fixed", flow: "Steep & Gritty Kickers", best: ["vo2","tempo"],
         tip: { vo2: "2 Laps (~90m): Smash climbs @ 300–350W (Z5/Z6), coast descents.", tempo: "2 Laps: Smooth 220–245W NP; cap climbs <280W.", z2: "Strict <215W climb cap—spin easiest gear.", long: "Link into CSGA for 15–20 mi.", recovery: "Skip for recovery; too steep." } },
-      { id: "johnson-1", name: "Johnson Park (1 Lap Main Loop)", garmin: "Walker MTB (Oct–Nov logs)", miles: 8.8, elev: 815, mins: 61, density: 93, sand: false, flow: "Progressive Bluff Flow", best: ["recovery","z2"],
+      { id: "johnson-1", name: "Johnson Park (1 Lap Main Loop)", garmin: "Walker MTB (Oct–Nov logs)", miles: 8.8, elev: 815, mins: 61, density: 93, sand: false, dir: "Fixed", flow: "Progressive Bluff Flow", best: ["recovery","z2"],
         tip: { recovery: "1 Lap (~60m): Keep NP <170W; focus on smooth cornering.", z2: "1 Lap (~61m): Steady 175–190W NP; pump rollers.", tempo: "Add a 2nd lap for 215–235W NP bluff climbs.", vo2: "Sprint out of flow berms (320W+).", long: "Do 2 laps (~17.6 mi / 2h)." } },
-      { id: "johnson-2", name: "Johnson Park (2 Laps)", garmin: "Walker MTB (2x 8.8 mi)", miles: 17.6, elev: 1630, mins: 122, density: 93, sand: false, flow: "Extended Flow & Bluffs", best: ["tempo","long"],
+      { id: "johnson-2", name: "Johnson Park (2 Laps)", garmin: "Walker MTB (2x 8.8 mi)", miles: 17.6, elev: 1630, mins: 122, density: 93, sand: false, dir: "Fixed", flow: "Extended Flow & Bluffs", best: ["tempo","long"],
         tip: { tempo: "Hold 215–235W NP across both laps.", long: "2.0h local endurance @ 175–185W NP.", z2: "Steady aerobic cruise <205W on bluffs.", vo2: "Max bluff climbs on Lap 2.", recovery: "Too long for recovery." } },
-      { id: "merrell-short", name: "Merrell Trail (Short / Cutoff Loop)", garmin: "Plainfield MTB (2026-09-24)", miles: 6.1, elev: 536, mins: 44, density: 88, sand: false, flow: "Fast Bermed Flow (Short)", best: ["recovery","vo2"],
+      { id: "merrell-short", name: "Merrell Trail (Short / Cutoff Loop)", garmin: "Plainfield MTB (2026-09-24)", miles: 6.1, elev: 536, mins: 44, density: 88, sand: false, dir: "Alternating (M/W/F/Su vs Tu/Th/Sa)", flow: "Fast Bermed Flow (Short)", best: ["recovery","vo2"],
         tip: { recovery: "45m easy spin (<170W NP); zero braking into berms.", vo2: "High-speed berm sprint intervals (350W+ out of turns).", z2: "Quick 45m Z2 flush.", tempo: "Do full 10.8 mi loop instead.", long: "Too short." } },
-      { id: "merrell-full", name: "Merrell Trail (Full Loop / 1–2 Laps)", garmin: "Plainfield MTB (Jul–Nov logs)", miles: 10.8, elev: 920, mins: 72, density: 85, sand: false, flow: "Premier Bermed Flow", best: ["tempo","z2"],
+      { id: "merrell-full", name: "Merrell Trail (Full Loop / 1–2 Laps)", garmin: "Plainfield MTB (Jul–Nov logs)", miles: 10.8, elev: 920, mins: 72, density: 85, sand: false, dir: "Alternating (M/W/F/Su vs Tu/Th/Sa)", flow: "Premier Bermed Flow", best: ["tempo","z2"],
         tip: { tempo: "1–1.5 Laps (~75–105m): Pedal out of berms to hold 220–240W NP.", z2: "1 Lap (~72m): Smooth 175–190W NP.", long: "2 Laps (~21.6 mi / 2.4h) @ 175–185W NP.", vo2: "Max-effort berm sprints every lap.", recovery: "1 easy lap <170W NP." } },
-      { id: "yankee", name: "Yankee Springs (1–2 Laps Deep Lake)", garmin: "Middleville (~11 mi est.)", miles: 11.0, elev: 750, mins: 75, density: 68, sand: true, flow: "Roots, Sand & Old-School XC", best: ["vo2","tempo","z2"],
+      { id: "yankee", name: "Yankee Springs (1–2 Laps Deep Lake)", garmin: "Middleville (~11 mi est.)", miles: 11.0, elev: 750, mins: 75, density: 68, sand: true, dir: "Alternating (M/W/F/Su vs Tu/Th/Sa)", flow: "Roots, Sand & Old-School XC", best: ["vo2","tempo","z2"],
         tip: { vo2: "Iceman simulator! Hit sandy/rooty kickers @ 290–330W (75–80 RPM).", tempo: "1.5 Laps (~110m): 215–235W NP over rough chunder.", z2: "1 Lap (~75m): Smooth torque <200W.", long: "2 Laps (~22 mi / 2.5h) — premier Iceman prep.", recovery: "Skip; roots demand high core tension." } },
-      { id: "dragon-17", name: "The Dragon (17mi Out-and-Back)", garmin: "Newaygo MTB (2026-06-06)", miles: 17.2, elev: 856, mins: 98, density: 50, sand: true, flow: "Fast Bench-Cut Flow", best: ["z2","tempo"],
+      { id: "dragon-17", name: "The Dragon (17mi Out-and-Back)", garmin: "Newaygo MTB (2026-06-06)", miles: 17.2, elev: 856, mins: 98, density: 50, sand: true, dir: "Two-Way (Both Directions)", flow: "Fast Bench-Cut Flow", best: ["z2","tempo"],
         tip: { z2: "~98m: Low climbing density makes holding 175–185W NP effortless.", tempo: "Ride at 215–230W NP—great steady gravel/XC crossover.", long: "Extend to 25 mi or 40 mi if you have 2+ hours.", vo2: "Too flowy for pure VO2 repeats.", recovery: "Easy 60m out-and-back." } },
-      { id: "dragon-25", name: "The Dragon (Half / 25mi Route)", garmin: "Newaygo MTB (2026-10-18)", miles: 25.0, elev: 1022, mins: 121, density: 41, sand: true, flow: "Roller Coaster Endurance", best: ["long","z2","tempo"],
+      { id: "dragon-25", name: "The Dragon (Half / 25mi Route)", garmin: "Newaygo MTB (2026-10-18)", miles: 25.0, elev: 1022, mins: 121, density: 41, sand: true, dir: "Two-Way (Both Directions)", flow: "Roller Coaster Endurance", best: ["long","z2","tempo"],
         tip: { long: "2.0h (~25 mi): Hold 170–185W NP; fuel 45g carbs/hr!", z2: "Easiest trail to lock pure Zone 2 for 2 straight hours.", tempo: "215–230W NP steady threshold-tempo.", vo2: "Not ideal for VO2 repeats.", recovery: "Too long." } },
-      { id: "dragon-40", name: "The Dragon (Full 40mi Loop)", garmin: "Newaygo MTB (Oct 2026 logs)", miles: 40.1, elev: 1595, mins: 240, density: 40, sand: true, flow: "Endurance Dirt Roller Coaster", best: ["long"],
+      { id: "dragon-40", name: "The Dragon (Full 40mi Loop)", garmin: "Newaygo MTB (Oct 2026 logs)", miles: 40.1, elev: 1595, mins: 240, density: 40, sand: true, dir: "Two-Way (Both Directions)", flow: "Endurance Dirt Roller Coaster", best: ["long"],
         tip: { long: "4.0h (~40 mi): Ultimate Spring Endurance Builder! Cap climbs <220W, fuel 60–75g carbs/hr.", z2: "4.0h pure Zone 2 diesel engine.", tempo: "Steady 185–205W NP.", vo2: "Too long.", recovery: "Way too long." } }
     ];
 
@@ -896,6 +896,10 @@
       const tssHr = workout === "vo2" ? 78 : workout === "tempo" ? 70 : workout === "recovery" ? 35 : 48;
       const estTss = Math.round((mins / 60) * tssHr);
 
+      const dayNum = now.getDay(); // 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat
+      const isMWFS = [1, 3, 5, 0].includes(dayNum);
+      const todayScheduleLabel = isMWFS ? "M/W/F/Su Direction" : "Tu/Th/Sa Direction";
+
       document.getElementById("trailTopMatch").innerHTML = `
         <div class="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -903,12 +907,13 @@
             <span class="text-xs font-mono font-bold text-emerald-400">~${estTss} TSS • ${top.miles} mi • ${top.elev} ft</span>
           </div>
           <p class="text-xs text-slate-200"><strong>Power Pedal Prescription:</strong> ${top.tip[workout]}</p>
-          <div class="flex flex-wrap justify-between text-[11px] font-mono text-slate-400 pt-1.5 border-t border-emerald-500/20">
-            <span>Garmin Source: ${top.garmin} (${top.mins}m avg)</span>
+          <div class="flex flex-wrap justify-between gap-2 text-[11px] font-mono text-slate-400 pt-1.5 border-t border-emerald-500/20">
+            <span>Garmin: ${top.garmin} (${top.mins}m avg)</span>
+            <span>🧭 ${top.dir.includes('Alternating') ? `Alternating (${todayScheduleLabel} today)` : top.dir}</span>
             <span>${top.sand ? '🏖️ Fast-Draining Sand' : '🪵 Clay/Loam (Dry Only)'}</span>
           </div>
         </div>
-        ${run ? `<div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 flex flex-wrap justify-between gap-2 text-xs"><div><span class="text-[10px] font-bold uppercase text-blue-400 mr-1.5">Runner-Up:</span><strong class="text-slate-100">${run.name}</strong> <span class="text-slate-400">— ${run.tip[workout]}</span></div><span class="font-mono text-[11px] text-slate-400">${run.miles} mi • ${run.elev} ft</span></div>` : ''}
+        ${run ? `<div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 flex flex-wrap justify-between gap-2 text-xs"><div><span class="text-[10px] font-bold uppercase text-blue-400 mr-1.5">Runner-Up:</span><strong class="text-slate-100">${run.name}</strong> <span class="text-slate-400">— ${run.tip[workout]}</span></div><span class="font-mono text-[11px] text-slate-400">${run.miles} mi • ${run.elev} ft • ${run.dir.includes('Alternating') ? todayScheduleLabel : run.dir}</span></div>` : ''}
       `;
 
       document.getElementById("trailTableBody").innerHTML = [...TRAILS_DB].sort((a, b) => b.density - a.density).map(t => `
@@ -917,7 +922,7 @@
           <td class="py-1.5 px-2 text-slate-200">${t.miles} mi</td>
           <td class="py-1.5 px-2 text-slate-400">${t.elev} ft</td>
           <td class="py-1.5 px-2"><span class="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400">${t.density} ft/mi</span></td>
-          <td class="py-1.5 pl-2 font-sans text-slate-400">${t.flow}</td>
+          <td class="py-1.5 pl-2 font-sans text-slate-400">${t.flow} <span class="text-[10px] font-mono text-slate-500">(${t.dir})</span></td>
         </tr>
       `).join("");
     }

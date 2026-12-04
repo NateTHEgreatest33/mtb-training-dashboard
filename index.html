@@ -536,7 +536,17 @@
       const map = {};
       const futurePts = [];
       allDays.forEach(item => {
-        if (item.iso >= todayIso && futurePts.length < 10) {
+        if (item.iso === todayIso) {
+          if (completedDatesSet.has(todayIso)) {
+            // Today's workout is already logged in Intervals.icu's latest CTL/ATL/TSB
+            map[todayIso] = { tss: estimateTss(item), ctl: Math.round(ctl * 10) / 10, atl: Math.round(atl * 10) / 10, tsb: Math.round((ctl - atl) * 10) / 10 };
+          } else {
+            const tss = estimateTss(item);
+            ctl = ctl * (41 / 42) + tss * (1 / 42);
+            atl = atl * (6 / 7) + tss * (1 / 7);
+            map[todayIso] = { tss, ctl: Math.round(ctl * 10) / 10, atl: Math.round(atl * 10) / 10, tsb: Math.round((ctl - atl) * 10) / 10 };
+          }
+        } else if (item.iso > todayIso && futurePts.length < 7) {
           const tss = estimateTss(item);
           ctl = ctl * (41 / 42) + tss * (1 / 42);
           atl = atl * (6 / 7) + tss * (1 / 7);

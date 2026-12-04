@@ -85,10 +85,11 @@
     <!-- Week Navigation & Summary Stats -->
     <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
       <div class="flex flex-wrap items-center gap-3">
-        <!-- View Toggle: Week | Month -->
+        <!-- View Toggle: Week | Month | Trails -->
         <div class="inline-flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-xs font-semibold">
           <button id="viewWeekBtn" class="px-2.5 py-1 rounded-md bg-blue-600 text-white transition cursor-pointer">Week</button>
           <button id="viewMonthBtn" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer">Month</button>
+          <button id="viewTrailsBtn" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer">🌲 Trails</button>
         </div>
 
         <div id="weekPickerWrap" class="flex items-center gap-2">
@@ -129,6 +130,70 @@
         <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
       </div>
       <div id="monthGrid" class="grid grid-cols-7 gap-2"></div>
+    </div>
+
+    <!-- Spring Outdoor Trail & Power Pedal Matcher -->
+    <div id="trailsContainer" class="hidden space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-xs">
+        <div class="flex items-center gap-2">
+          <span class="text-base">🌲</span>
+          <div>
+            <strong class="text-emerald-400">Spring Outdoor Trail &amp; Power Pedal Matcher (Prototype)</strong>
+            <p class="text-[11px] text-slate-400">Calibrated from your real Garmin Connect mileage &amp; elevation logs (including all loop permutations)</p>
+          </div>
+        </div>
+        <span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-950 border border-slate-800 text-slate-300">270W FTP • SPD Power Pedals</span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 bg-slate-950/70 border border-slate-800 rounded-xl text-xs">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Target Workout Type</label>
+          <select id="trailWorkoutSelect" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white font-medium focus:outline-none">
+            <option value="z2">Zone 2 Aerobic Base (170–195W NP)</option>
+            <option value="tempo">Tempo / Sweet Spot (215–245W NP)</option>
+            <option value="vo2">VO2 Max / Punchy Climbs (300W+ Surges)</option>
+            <option value="long">Long Endurance (2.0–4.0h Base)</option>
+            <option value="recovery">Recovery / Flow &amp; Skills (&lt;175W NP)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Available Ride Time</label>
+          <select id="trailTimeSelect" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white font-medium focus:outline-none">
+            <option value="50">45 – 60 Mins</option>
+            <option value="85" selected>75 – 95 Mins</option>
+            <option value="140">2.0 – 2.5 Hours</option>
+            <option value="240">3.5 – 4.0+ Hours</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Trail Surface / Weather</label>
+          <select id="trailWeatherSelect" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white font-medium focus:outline-none">
+            <option value="dry">Dry / Hero Dirt (All Trails Open)</option>
+            <option value="wet">Recent Rain (Sandy/Fast-Draining Only)</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="trailTopMatch" class="space-y-2.5"></div>
+
+      <div class="p-3.5 bg-slate-950/70 border border-slate-800 rounded-xl overflow-x-auto">
+        <div class="flex items-center justify-between mb-2">
+          <h4 class="text-xs font-bold text-white">📍 Garmin-Verified Routes &amp; Loop Permutations</h4>
+          <span class="text-[10px] font-mono text-slate-400">Sorted by Climbing Density (ft/mi)</span>
+        </div>
+        <table class="w-full text-left text-[11px] font-mono border-collapse">
+          <thead>
+            <tr class="border-b border-slate-800 text-slate-400">
+              <th class="py-1.5 pr-2">Route / Loop Permutation</th>
+              <th class="py-1.5 px-2">Garmin Dist</th>
+              <th class="py-1.5 px-2">Elev Gain</th>
+              <th class="py-1.5 px-2">Density</th>
+              <th class="py-1.5 pl-2">Character</th>
+            </tr>
+          </thead>
+          <tbody id="trailTableBody" class="divide-y divide-slate-800/70"></tbody>
+        </table>
+      </div>
     </div>
 
     <!-- Bottom Analytics Row -->
@@ -746,42 +811,120 @@
     document.getElementById("weekSelector").addEventListener("change", e => { currentWeek = e.target.value; renderBoard(); });
     document.getElementById("resetWeekBtn").addEventListener("click", () => { scheduleData[currentWeek] = JSON.parse(JSON.stringify(DEFAULT_WEEKS[currentWeek])); saveSchedule(); renderBoard(); });
 
-    // --- Week / Month View Toggle & Calendar Renderer ---
+    // --- Week / Month / Trails View Toggle ---
     let activeView = "week";
     let viewYear = now.getFullYear();
     let viewMonth = now.getMonth();
 
     const viewWeekBtn = document.getElementById("viewWeekBtn");
     const viewMonthBtn = document.getElementById("viewMonthBtn");
+    const viewTrailsBtn = document.getElementById("viewTrailsBtn");
     const boardGridEl = document.getElementById("boardGrid");
     const monthContainer = document.getElementById("monthContainer");
+    const trailsContainer = document.getElementById("trailsContainer");
     const weekPickerWrap = document.getElementById("weekPickerWrap");
     const monthPickerWrap = document.getElementById("monthPickerWrap");
 
     function setView(mode) {
       activeView = mode;
-      if (mode === "week") {
-        viewWeekBtn.className = "px-2.5 py-1 rounded-md bg-blue-600 text-white transition cursor-pointer";
-        viewMonthBtn.className = "px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer";
-        boardGridEl.classList.remove("hidden");
-        weekPickerWrap.classList.remove("hidden");
-        monthContainer.classList.add("hidden");
-        monthPickerWrap.classList.add("hidden");
-      } else {
-        viewMonthBtn.className = "px-2.5 py-1 rounded-md bg-blue-600 text-white transition cursor-pointer";
-        viewWeekBtn.className = "px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer";
-        boardGridEl.classList.add("hidden");
-        weekPickerWrap.classList.add("hidden");
-        monthContainer.classList.remove("hidden");
-        monthPickerWrap.classList.remove("hidden");
-        renderMonthView();
-      }
+      const activeCls = "px-2.5 py-1 rounded-md bg-blue-600 text-white transition cursor-pointer";
+      const idleCls = "px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer";
+      viewWeekBtn.className = mode === "week" ? activeCls : idleCls;
+      viewMonthBtn.className = mode === "month" ? activeCls : idleCls;
+      viewTrailsBtn.className = mode === "trails" ? activeCls : idleCls;
+
+      boardGridEl.classList.toggle("hidden", mode !== "week");
+      weekPickerWrap.classList.toggle("hidden", mode !== "week");
+      monthContainer.classList.toggle("hidden", mode !== "month");
+      monthPickerWrap.classList.toggle("hidden", mode !== "month");
+      trailsContainer.classList.toggle("hidden", mode !== "trails");
+
+      if (mode === "month") renderMonthView();
+      if (mode === "trails") renderTrailsView();
     }
 
     viewWeekBtn.addEventListener("click", () => setView("week"));
     viewMonthBtn.addEventListener("click", () => setView("month"));
+    viewTrailsBtn.addEventListener("click", () => setView("trails"));
     document.getElementById("prevMonthBtn").addEventListener("click", () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } renderMonthView(); });
     document.getElementById("nextMonthBtn").addEventListener("click", () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } renderMonthView(); });
+
+    // --- Garmin-Calibrated Trail & Loop Permutations ---
+    const TRAILS_DB = [
+      { id: "full-ski-csga", name: "Full CSGA + Full Ski Hill Loop", garmin: "Kent Co MTB (2026-07-03)", miles: 20.2, elev: 1990, mins: 141, density: 99, sand: true, flow: "Full Combo: Steep + Rolling", best: ["long","vo2","tempo"],
+        tip: { long: "Cap Ski Hill pitches <250W; settle into 175–195W steady through CSGA.", tempo: "Push Ski Hill climbs @ 260–290W, hold 215–230W NP in CSGA.", vo2: "All-out 300W+ on Ski Hill kickers; recover 150–170W on CSGA rollers.", z2: "Use granny gear on Ski Hill (<220W).", recovery: "Too much vertical (1,990 ft)." } },
+      { id: "csga-conn", name: "CSGA + Ski Hill Connector (No Ski Loop)", garmin: "Kent Co MTB (Jul–Nov logs)", miles: 15.0, elev: 1450, mins: 92, density: 97, sand: true, flow: "Extended Rolling + Connector", best: ["tempo","z2","long"],
+        tip: { tempo: "Hold 215–235W NP across the rolling connector without redlining.", z2: "Steady 175–190W NP; avoids the steepest Ski Hill pitches.", long: "Great 1.5–2h dirt endurance option.", vo2: "Attack every punchy connector rise @ 290–330W.", recovery: "Too hilly for true recovery." } },
+      { id: "csga", name: "Cannonsburg State Game Area (CSGA Only)", garmin: "Kent Co MTB (Aug–Oct logs)", miles: 10.7, elev: 1000, mins: 70, density: 94, sand: true, flow: "Rolling Wooded Singletrack", best: ["z2","tempo"],
+        tip: { z2: "1 Lap (~70m): Keep climbs <215W, target 170–185W NP.", tempo: "1.5 Laps (~100m): 215–235W NP across wooded benches.", vo2: "1 Lap: Hard 45s surges up every punchy rise.", long: "2 Laps (~2.3h) steady dirt volume.", recovery: "1 easy lap <170W NP." } },
+      { id: "ski-hill", name: "Cannonsburg Ski Hill Loop Only", garmin: "Kent Co MTB (Aug–Sep logs)", miles: 7.4, elev: 680, mins: 45, density: 92, sand: true, flow: "Steep & Gritty Kickers", best: ["vo2","tempo"],
+        tip: { vo2: "2 Laps (~90m): Smash climbs @ 300–350W (Z5/Z6), coast descents.", tempo: "2 Laps: Smooth 220–245W NP; cap climbs <280W.", z2: "Strict <215W climb cap—spin easiest gear.", long: "Link into CSGA for 15–20 mi.", recovery: "Skip for recovery; too steep." } },
+      { id: "johnson-1", name: "Johnson Park (1 Lap Main Loop)", garmin: "Walker MTB (Oct–Nov logs)", miles: 8.8, elev: 815, mins: 61, density: 93, sand: false, flow: "Progressive Bluff Flow", best: ["recovery","z2"],
+        tip: { recovery: "1 Lap (~60m): Keep NP <170W; focus on smooth cornering.", z2: "1 Lap (~61m): Steady 175–190W NP; pump rollers.", tempo: "Add a 2nd lap for 215–235W NP bluff climbs.", vo2: "Sprint out of flow berms (320W+).", long: "Do 2 laps (~17.6 mi / 2h)." } },
+      { id: "johnson-2", name: "Johnson Park (2 Laps)", garmin: "Walker MTB (2x 8.8 mi)", miles: 17.6, elev: 1630, mins: 122, density: 93, sand: false, flow: "Extended Flow & Bluffs", best: ["tempo","long"],
+        tip: { tempo: "Hold 215–235W NP across both laps.", long: "2.0h local endurance @ 175–185W NP.", z2: "Steady aerobic cruise <205W on bluffs.", vo2: "Max bluff climbs on Lap 2.", recovery: "Too long for recovery." } },
+      { id: "merrell-short", name: "Merrell Trail (Short / Cutoff Loop)", garmin: "Plainfield MTB (2026-09-24)", miles: 6.1, elev: 536, mins: 44, density: 88, sand: false, flow: "Fast Bermed Flow (Short)", best: ["recovery","vo2"],
+        tip: { recovery: "45m easy spin (<170W NP); zero braking into berms.", vo2: "High-speed berm sprint intervals (350W+ out of turns).", z2: "Quick 45m Z2 flush.", tempo: "Do full 10.8 mi loop instead.", long: "Too short." } },
+      { id: "merrell-full", name: "Merrell Trail (Full Loop / 1–2 Laps)", garmin: "Plainfield MTB (Jul–Nov logs)", miles: 10.8, elev: 920, mins: 72, density: 85, sand: false, flow: "Premier Bermed Flow", best: ["tempo","z2"],
+        tip: { tempo: "1–1.5 Laps (~75–105m): Pedal out of berms to hold 220–240W NP.", z2: "1 Lap (~72m): Smooth 175–190W NP.", long: "2 Laps (~21.6 mi / 2.4h) @ 175–185W NP.", vo2: "Max-effort berm sprints every lap.", recovery: "1 easy lap <170W NP." } },
+      { id: "yankee", name: "Yankee Springs (1–2 Laps Deep Lake)", garmin: "Middleville (~11 mi est.)", miles: 11.0, elev: 750, mins: 75, density: 68, sand: true, flow: "Roots, Sand & Old-School XC", best: ["vo2","tempo","z2"],
+        tip: { vo2: "Iceman simulator! Hit sandy/rooty kickers @ 290–330W (75–80 RPM).", tempo: "1.5 Laps (~110m): 215–235W NP over rough chunder.", z2: "1 Lap (~75m): Smooth torque <200W.", long: "2 Laps (~22 mi / 2.5h) — premier Iceman prep.", recovery: "Skip; roots demand high core tension." } },
+      { id: "dragon-17", name: "The Dragon (17mi Out-and-Back)", garmin: "Newaygo MTB (2026-06-06)", miles: 17.2, elev: 856, mins: 98, density: 50, sand: true, flow: "Fast Bench-Cut Flow", best: ["z2","tempo"],
+        tip: { z2: "~98m: Low climbing density makes holding 175–185W NP effortless.", tempo: "Ride at 215–230W NP—great steady gravel/XC crossover.", long: "Extend to 25 mi or 40 mi if you have 2+ hours.", vo2: "Too flowy for pure VO2 repeats.", recovery: "Easy 60m out-and-back." } },
+      { id: "dragon-25", name: "The Dragon (Half / 25mi Route)", garmin: "Newaygo MTB (2026-10-18)", miles: 25.0, elev: 1022, mins: 121, density: 41, sand: true, flow: "Roller Coaster Endurance", best: ["long","z2","tempo"],
+        tip: { long: "2.0h (~25 mi): Hold 170–185W NP; fuel 45g carbs/hr!", z2: "Easiest trail to lock pure Zone 2 for 2 straight hours.", tempo: "215–230W NP steady threshold-tempo.", vo2: "Not ideal for VO2 repeats.", recovery: "Too long." } },
+      { id: "dragon-40", name: "The Dragon (Full 40mi Loop)", garmin: "Newaygo MTB (Oct 2026 logs)", miles: 40.1, elev: 1595, mins: 240, density: 40, sand: true, flow: "Endurance Dirt Roller Coaster", best: ["long"],
+        tip: { long: "4.0h (~40 mi): Ultimate Spring Endurance Builder! Cap climbs <220W, fuel 60–75g carbs/hr.", z2: "4.0h pure Zone 2 diesel engine.", tempo: "Steady 185–205W NP.", vo2: "Too long.", recovery: "Way too long." } }
+    ];
+
+    function renderTrailsView() {
+      const workout = document.getElementById("trailWorkoutSelect").value;
+      const mins = parseInt(document.getElementById("trailTimeSelect").value);
+      const weather = document.getElementById("trailWeatherSelect").value;
+
+      const ranked = TRAILS_DB.map(t => {
+        if (weather === "wet" && !t.sand) return { ...t, score: -100 };
+        let s = t.best[0] === workout ? 50 : t.best.includes(workout) ? 30 : 5;
+        const diff = Math.abs(t.mins - mins);
+        if (diff <= 20) s += 30;
+        else if (diff <= 40) s += 15;
+        if (mins >= 200 && t.id === "dragon-40") s += 30;
+        return { ...t, score: s };
+      }).filter(t => t.score > -50).sort((a, b) => b.score - a.score);
+
+      const top = ranked[0], run = ranked[1];
+      const tssHr = workout === "vo2" ? 78 : workout === "tempo" ? 70 : workout === "recovery" ? 35 : 48;
+      const estTss = Math.round((mins / 60) * tssHr);
+
+      document.getElementById("trailTopMatch").innerHTML = `
+        <div class="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2"><span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-600 text-white">#1 Best Match</span><h4 class="text-sm font-bold text-white">${top.name}</h4></div>
+            <span class="text-xs font-mono font-bold text-emerald-400">~${estTss} TSS • ${top.miles} mi • ${top.elev} ft</span>
+          </div>
+          <p class="text-xs text-slate-200"><strong>Power Pedal Prescription:</strong> ${top.tip[workout]}</p>
+          <div class="flex flex-wrap justify-between text-[11px] font-mono text-slate-400 pt-1.5 border-t border-emerald-500/20">
+            <span>Garmin Source: ${top.garmin} (${top.mins}m avg)</span>
+            <span>${top.sand ? '🏖️ Fast-Draining Sand' : '🪵 Clay/Loam (Dry Only)'}</span>
+          </div>
+        </div>
+        ${run ? `<div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 flex flex-wrap justify-between gap-2 text-xs"><div><span class="text-[10px] font-bold uppercase text-blue-400 mr-1.5">Runner-Up:</span><strong class="text-slate-100">${run.name}</strong> <span class="text-slate-400">— ${run.tip[workout]}</span></div><span class="font-mono text-[11px] text-slate-400">${run.miles} mi • ${run.elev} ft</span></div>` : ''}
+      `;
+
+      document.getElementById("trailTableBody").innerHTML = [...TRAILS_DB].sort((a, b) => b.density - a.density).map(t => `
+        <tr>
+          <td class="py-1.5 pr-2 font-sans font-semibold text-slate-200">${t.name}</td>
+          <td class="py-1.5 px-2 text-slate-200">${t.miles} mi</td>
+          <td class="py-1.5 px-2 text-slate-400">${t.elev} ft</td>
+          <td class="py-1.5 px-2"><span class="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400">${t.density} ft/mi</span></td>
+          <td class="py-1.5 pl-2 font-sans text-slate-400">${t.flow}</td>
+        </tr>
+      `).join("");
+    }
+
+    document.getElementById("trailWorkoutSelect").addEventListener("change", renderTrailsView);
+    document.getElementById("trailTimeSelect").addEventListener("change", renderTrailsView);
+    document.getElementById("trailWeatherSelect").addEventListener("change", renderTrailsView);
 
     function renderMonthView() {
       const FULL_MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];

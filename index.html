@@ -528,6 +528,11 @@
       return "2";
     }
 
+    const DATA_VERSION = "2026-12-05-v2";
+    if (localStorage.getItem("athlete_training_version") !== DATA_VERSION) {
+      localStorage.removeItem("athlete_training_schedule");
+      localStorage.setItem("athlete_training_version", DATA_VERSION);
+    }
     const savedWeeks = JSON.parse(localStorage.getItem("athlete_training_schedule") || "{}");
     let scheduleData = { ...DEFAULT_WEEKS, ...savedWeeks };
     let currentWeek = detectCurrentWeek();

@@ -689,6 +689,126 @@
         : `<div class="flex items-center justify-center h-7 my-2.5 bg-slate-800/40 rounded-md border border-slate-800 text-[10px] font-mono text-slate-400">💤 REST</div>`;
     }
 
+    let draggedIso = null;
+    let justDragged = false;
+
+    function swapWorkoutsByIso(fromIso, toIso) {
+      if (!fromIso || !toIso || fromIso === toIso) return;
+      let fromLoc = null, toLoc = null;
+      Object.keys(scheduleData).forEach(wKey => {
+        scheduleData[wKey].forEach((item, idx) => {
+          if (item.iso === fromIso) fromLoc = { wKey, idx, item };
+          if (item.iso === toIso) toLoc = { wKey, idx, item };
+        });
+      });
+      if (!fromLoc || !toLoc) return;
+
+      const a = fromLoc.item, b = toLoc.item;
+      const tempDay = a.day, tempDate = a.date, tempIso = a.iso;
+      a.day = b.day; a.date = b.date; a.iso = b.iso;
+      b.day = tempDay; b.date = tempDate; b.iso = tempIso;
+
+      scheduleData[fromLoc.wKey][fromLoc.idx] = b;
+      scheduleData[toLoc.wKey][toLoc.idx] = a;
+
+      saveSchedule();
+      renderBoard();
+      if (activeView === "month") renderMonthView();
+      if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
+    }
+
+    function attachDragAndDrop(dragEl, dropEl, iso, item) {
+      if (dropEl) {
+        dropEl.dataset.dropIso = iso;
+        dropEl.addEventListener("dragover", e => { e.preventDefault(); dropEl.classList.add("drag-over"); });
+        dropEl.addEventListener("dragleave", () => dropEl.classList.remove("drag-over"));
+        dropEl.addEventListener("drop", e => {
+          e.preventDefault();
+          dropEl.classList.remove("drag-over");
+          if (draggedIso && draggedIso !== iso) swapWorkoutsByIso(draggedIso, iso);
+        });
+      }
+
+      if (!dragEl || !item) return;
+
+      // Desktop HTML5 Drag
+      dragEl.draggable = true;
+      dragEl.addEventListener("dragstart", e => {
+        draggedIso = iso;
+        dragEl.classList.add("dragging");
+        if (e.dataTransfer) e.dataTransfer.setData("text/plain", iso);
+      });
+      dragEl.addEventListener("dragend", () => {
+        dragEl.classList.remove("dragging");
+        document.querySelectorAll("[data-drop-iso]").forEach(el => el.classList.remove("drag-over"));
+        draggedIso = null;
+      });
+
+      // iPad / Touch Drag-and-Drop
+      let startX = 0, startY = 0, isTouchDragging = false, ghost = null;
+      dragEl.addEventListener("touchstart", e => {
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        startX = t.clientX; startY = t.clientY;
+        isTouchDragging = false;
+      }, { passive: true });
+
+      dragEl.addEventListener("touchmove", e => {
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        const dx = t.clientX - startX, dy = t.clientY - startY;
+
+        if (!isTouchDragging && Math.hypot(dx, dy) > 12) {
+          isTouchDragging = true;
+          dragEl.classList.add("dragging");
+          const rect = dragEl.getBoundingClientRect();
+          ghost = dragEl.cloneNode(true);
+          ghost.style.position = "fixed";
+          ghost.style.width = rect.width + "px";
+          ghost.style.height = rect.height + "px";
+          ghost.style.left = (t.clientX - rect.width / 2) + "px";
+          ghost.style.top = (t.clientY - rect.height / 2) + "px";
+          ghost.style.opacity = "0.85";
+          ghost.style.pointerEvents = "none";
+          ghost.style.zIndex = "9999";
+          ghost.style.transform = "scale(1.03)";
+          document.body.appendChild(ghost);
+        }
+
+        if (isTouchDragging) {
+          e.preventDefault();
+          if (ghost) {
+            ghost.style.left = (t.clientX - ghost.offsetWidth / 2) + "px";
+            ghost.style.top = (t.clientY - ghost.offsetHeight / 2) + "px";
+          }
+          document.querySelectorAll("[data-drop-iso]").forEach(el => el.classList.remove("drag-over"));
+          const target = document.elementFromPoint(t.clientX, t.clientY)?.closest("[data-drop-iso]");
+          if (target) target.classList.add("drag-over");
+        }
+      }, { passive: false });
+
+      dragEl.addEventListener("touchend", e => {
+        if (!isTouchDragging) return;
+        justDragged = true;
+        setTimeout(() => { justDragged = false; }, 180);
+        if (ghost) { ghost.remove(); ghost = null; }
+        dragEl.classList.remove("dragging");
+        document.querySelectorAll("[data-drop-iso]").forEach(el => el.classList.remove("drag-over"));
+
+        const t = e.changedTouches[0];
+        const target = document.elementFromPoint(t.clientX, t.clientY)?.closest("[data-drop-iso]");
+        if (target && target.dataset.dropIso && target.dataset.dropIso !== iso) {
+          swapWorkoutsByIso(iso, target.dataset.dropIso);
+        }
+        isTouchDragging = false;
+      });
+
+      dragEl.addEventListener("click", () => {
+        if (justDragged) return;
+        openInspector(item);
+      });
+    }
+
     function renderBoard() {
       const boardGrid = document.getElementById("boardGrid");
       boardGrid.innerHTML = "";
@@ -748,29 +868,8 @@
           </div>
         `;
 
-        card.addEventListener("click", () => openInspector(item));
-        card.addEventListener("dragstart", () => { draggedItem = { item, fromIndex: index }; card.classList.add("dragging"); });
-        card.addEventListener("dragend", () => { card.classList.remove("dragging"); document.querySelectorAll("[data-day-index]").forEach(el => el.classList.remove("drag-over")); });
         slot.appendChild(card);
-
-        col.addEventListener("dragover", e => { e.preventDefault(); col.classList.add("drag-over"); });
-        col.addEventListener("dragleave", () => col.classList.remove("drag-over"));
-        col.addEventListener("drop", e => {
-          e.preventDefault(); col.classList.remove("drag-over");
-          if (!draggedItem) return;
-          const toIndex = parseInt(col.dataset.dayIndex);
-          const fromIndex = draggedItem.fromIndex;
-          if (fromIndex !== toIndex) {
-            const weekList = scheduleData[currentWeek];
-            const temp = weekList[fromIndex];
-            const tDay = temp.day, tDate = temp.date, tIso = temp.iso;
-            temp.day = weekList[toIndex].day; temp.date = weekList[toIndex].date; temp.iso = weekList[toIndex].iso;
-            weekList[toIndex].day = tDay; weekList[toIndex].date = tDate; weekList[toIndex].iso = tIso;
-            weekList[fromIndex] = weekList[toIndex]; weekList[toIndex] = temp;
-            saveSchedule(); renderBoard();
-            if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
-          }
-        });
+        attachDragAndDrop(card, col, item.iso, item);
         boardGrid.appendChild(col);
       });
       calculateTotals();
@@ -976,12 +1075,11 @@
           };
           const pCol = pillColors[item.type] || pillColors.endurance;
           pillHtml = `
-            <div class="mt-1 p-1.5 rounded-lg border text-[10px] leading-tight ${pCol}">
+            <div class="month-pill mt-1 p-1.5 rounded-lg border text-[10px] leading-tight cursor-grab active:cursor-grabbing ${pCol}">
               <div class="font-bold truncate">${item.title}</div>
               <div class="font-mono text-[9px] opacity-80 mt-0.5">${item.duration}${item.pwr !== 'N/A' ? ' • ' + item.pwr : ''}</div>
               ${getMiniBarHtml(item, true)}
             </div>`;
-          cell.addEventListener("click", () => openInspector(item));
         }
 
         cell.innerHTML = `
@@ -991,6 +1089,8 @@
           </div>
           ${pillHtml}
         `;
+        const pillEl = cell.querySelector(".month-pill");
+        attachDragAndDrop(pillEl, cell, iso, item);
         grid.appendChild(cell);
       }
     }

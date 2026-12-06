@@ -821,8 +821,37 @@
         desc: "90m steady Zone 2 aerobic base (165-175W).", file: "Phase1_Long_Base_90m_SaddleSaver.zwo", profileType: "long",
         zwo_xml: `<workout_file><author>Antigravity</author><name>Sunday 90m Long Base</name><sportType>bike</sportType><workout><Warmup Duration="480" PowerLow="0.48" PowerHigh="0.62"/><SteadyState Duration="4440" Power="0.63" Cadence="82"><textevent timeoffset="900" message="Sit upright hands-free for 45s to relieve saddle pressure."/><textevent timeoffset="2700" message="45m in! Sip fluids and stay relaxed."/></SteadyState><Cooldown Duration="480" PowerLow="0.60" PowerHigh="0.45"/></workout></workout_file>`
       },
-      ski: { type: "rest", title: "Ski Day (Cross-Train)", duration: "180 min", pwr: "N/A", cad: "N/A", burn: "1,100 kcal", tss: 0, desc: "Downhill skiing: eccentric quad endurance, hip stability & line selection.", file: null, profileType: null }
+      ski: { type: "rest", title: "Ski Day (Cross-Train)", duration: "360 min", pwr: "N/A", cad: "N/A", burn: "600 kcal", tss: 0, desc: "Full day Michigan downhill skiing: eccentric quad endurance, hip stability & line selection.", file: null, profileType: null }
     };
+
+    function buildSundayPickerHtml(item, compact = false) {
+      if (!item || item.day !== "Sun") return "";
+      const currentSunKey = item.title.includes("1h Z2") ? "z2_60" : item.title.includes("90m") ? "z2_90" : item.title.includes("Ski") ? "ski" : "rest";
+      const sizeCls = compact ? "mt-1 px-1 py-0.5 text-[9px]" : "mt-2 px-1.5 py-1 text-[10px]";
+      return `
+        <div class="${compact ? 'mt-1' : 'mt-2'}" onclick="event.stopPropagation()" ontouchstart="event.stopPropagation()">
+          <select class="sun-picker w-full ${sizeCls} rounded bg-slate-950 border border-slate-700 font-medium text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
+            <option value="rest" ${currentSunKey === 'rest' ? 'selected' : ''}>💤 Rest / Travel</option>
+            <option value="z2_60" ${currentSunKey === 'z2_60' ? 'selected' : ''}>🚴 1h Z2 Burner (46 TSS)</option>
+            <option value="z2_90" ${currentSunKey === 'z2_90' ? 'selected' : ''}>🚴 90m Base (65 TSS)</option>
+            <option value="ski" ${currentSunKey === 'ski' ? 'selected' : ''}>🎿 Ski Day (600 kcal)</option>
+          </select>
+          <div class="sun-sync-msg hidden text-[9px] font-mono text-emerald-400 mt-1 text-center"></div>
+        </div>`;
+    }
+
+    async function applySundayPreset(item, presetKey, findStatusEl) {
+      const preset = SUNDAY_PRESETS[presetKey];
+      if (!preset) return;
+      Object.assign(item, JSON.parse(JSON.stringify(preset)));
+      saveSchedule();
+      renderBoard();
+      renderMonthView();
+      if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
+      if (preset.zwo_xml) {
+        await pushSundayWorkoutToIntervals(item, findStatusEl?.());
+      }
+    }
 
     async function pushSundayWorkoutToIntervals(item, statusEl) {
       const intervalsKey = LIVE_TELEMETRY?.keys?.intervals;
@@ -890,17 +919,7 @@
 
         let miniBar = getMiniBarHtml(item, false);
         const isSunday = item.day === "Sun";
-        const currentSunKey = item.title.includes("1h Z2") ? "z2_60" : item.title.includes("90m") ? "z2_90" : item.title.includes("Ski") ? "ski" : "rest";
-        const sunPickerHtml = isSunday ? `
-          <div class="mt-2" onclick="event.stopPropagation()" ontouchstart="event.stopPropagation()">
-            <select class="sun-picker w-full px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-[10px] font-medium text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
-              <option value="rest" ${currentSunKey === 'rest' ? 'selected' : ''}>💤 Rest / Travel</option>
-              <option value="z2_60" ${currentSunKey === 'z2_60' ? 'selected' : ''}>🚴 1h Z2 Burner (46 TSS)</option>
-              <option value="z2_90" ${currentSunKey === 'z2_90' ? 'selected' : ''}>🚴 90m Base (65 TSS)</option>
-              <option value="ski" ${currentSunKey === 'ski' ? 'selected' : ''}>🎿 Ski Day (1,100 kcal)</option>
-            </select>
-            <div class="sun-sync-msg hidden text-[9px] font-mono text-emerald-400 mt-1 text-center"></div>
-          </div>` : "";
+        const sunPickerHtml = buildSundayPickerHtml(item, false);
 
         card.innerHTML = `
           <div>
@@ -920,18 +939,8 @@
 
         if (isSunday) {
           const picker = card.querySelector(".sun-picker");
-          const msgEl = card.querySelector(".sun-sync-msg");
-          picker.addEventListener("change", async e => {
-            const preset = SUNDAY_PRESETS[e.target.value];
-            if (!preset) return;
-            Object.assign(item, JSON.parse(JSON.stringify(preset)));
-            saveSchedule();
-            renderBoard();
-            if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
-            if (preset.zwo_xml) {
-              const newMsgEl = boardGrid.children[index]?.querySelector(".sun-sync-msg");
-              await pushSundayWorkoutToIntervals(item, newMsgEl);
-            }
+          picker.addEventListener("change", e => {
+            applySundayPreset(item, e.target.value, () => boardGrid.children[index]?.querySelector(".sun-sync-msg"));
           });
         }
 
@@ -1127,6 +1136,7 @@
         const isDone = completedDatesSet.has(iso);
 
         const cell = document.createElement("div");
+        cell.dataset.iso = iso;
         cell.className = `min-h-[82px] p-2 rounded-xl border flex flex-col justify-between transition ${
           isToday ? "bg-blue-500/10 border-blue-500 ring-1 ring-blue-500/40" : "bg-slate-950/70 border-slate-800"
         } ${item ? "hover:border-blue-500/60 cursor-pointer" : ""}`;
@@ -1146,6 +1156,7 @@
               <div class="font-bold truncate">${item.title}</div>
               <div class="font-mono text-[9px] opacity-80 mt-0.5">${item.duration}${item.pwr !== 'N/A' ? ' • ' + item.pwr : ''}</div>
               ${getMiniBarHtml(item, true)}
+              ${buildSundayPickerHtml(item, true)}
             </div>`;
         }
 
@@ -1156,6 +1167,12 @@
           </div>
           ${pillHtml}
         `;
+        if (item && item.day === "Sun") {
+          const picker = cell.querySelector(".sun-picker");
+          picker?.addEventListener("change", e => {
+            applySundayPreset(item, e.target.value, () => grid.querySelector(`[data-iso="${item.iso}"] .sun-sync-msg`));
+          });
+        }
         const pillEl = cell.querySelector(".month-pill");
         attachDragAndDrop(pillEl, cell, iso, item);
         grid.appendChild(cell);

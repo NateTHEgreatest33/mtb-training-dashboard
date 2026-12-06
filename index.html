@@ -809,6 +809,43 @@
       });
     }
 
+    const SUNDAY_PRESETS = {
+      rest: { type: "rest", title: "Recovery / Off", duration: "0 min", pwr: "0W", cad: "0 rpm", burn: "0 kcal", tss: 0, desc: "Full rest or travel day to reset HRV.", file: null, profileType: null },
+      z2_60: {
+        type: "endurance", title: "1h Z2 Calorie Burner", duration: "60 min", pwr: "170W (63%)", cad: "82 rpm", burn: "580 kcal", tss: 46,
+        desc: "60m steady Zone 2 fat oxidation & calorie burn (165-175W, HR < 135 bpm).", file: "Sunday_1h_Z2_Burner.zwo", profileType: "zone2",
+        zwo_xml: `<workout_file><author>Antigravity</author><name>Sunday 1h Z2 Calorie Burner</name><sportType>bike</sportType><workout><Warmup Duration="480" PowerLow="0.48" PowerHigh="0.63"/><SteadyState Duration="2640" Power="0.63" Cadence="82"><textevent timeoffset="900" message="15m in: Sit upright hands-free for 45s to relieve sit-bone pressure."/><textevent timeoffset="1800" message="Halfway! 30m down, keep HR relaxed under 135 bpm."/><textevent timeoffset="2500" message="Almost done! Smooth Zone 2 calorie burn."/></SteadyState><Cooldown Duration="480" PowerLow="0.60" PowerHigh="0.45"/></workout></workout_file>`
+      },
+      z2_90: {
+        type: "long", title: "90m Base Ride", duration: "90 min", pwr: "168W (62%)", cad: "82 rpm", burn: "820 kcal", tss: 65,
+        desc: "90m steady Zone 2 aerobic base (165-175W).", file: "Phase1_Long_Base_90m_SaddleSaver.zwo", profileType: "long",
+        zwo_xml: `<workout_file><author>Antigravity</author><name>Sunday 90m Long Base</name><sportType>bike</sportType><workout><Warmup Duration="480" PowerLow="0.48" PowerHigh="0.62"/><SteadyState Duration="4440" Power="0.63" Cadence="82"><textevent timeoffset="900" message="Sit upright hands-free for 45s to relieve saddle pressure."/><textevent timeoffset="2700" message="45m in! Sip fluids and stay relaxed."/></SteadyState><Cooldown Duration="480" PowerLow="0.60" PowerHigh="0.45"/></workout></workout_file>`
+      },
+      ski: { type: "rest", title: "Ski Day (Cross-Train)", duration: "180 min", pwr: "N/A", cad: "N/A", burn: "1,100 kcal", tss: 0, desc: "Downhill skiing: eccentric quad endurance, hip stability & line selection.", file: null, profileType: null }
+    };
+
+    async function pushSundayWorkoutToIntervals(item, statusEl) {
+      const intervalsKey = LIVE_TELEMETRY?.keys?.intervals;
+      if (!intervalsKey || !item.zwo_xml) return;
+      if (statusEl) { statusEl.textContent = "⏳ Syncing..."; statusEl.classList.remove("hidden"); }
+      try {
+        const auth = btoa(`API_KEY:${intervalsKey}`);
+        const resp = await fetch("https://intervals.icu/api/v1/athlete/0/events/bulk?upsert=true", {
+          method: "POST",
+          headers: { "Authorization": `Basic ${auth}`, "Content-Type": "application/json" },
+          body: JSON.stringify([{
+            category: "WORKOUT", start_date_local: `${item.iso}T00:00:00`, type: "Ride",
+            external_id: `antigravity_${item.iso}`, filename: item.file || `sunday_${item.iso}.zwo`,
+            name: item.title, file_contents: item.zwo_xml
+          }])
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        if (statusEl) { statusEl.textContent = "✅ Pushed to Zwift & Garmin!"; setTimeout(() => statusEl.classList.add("hidden"), 3000); }
+      } catch (err) {
+        if (statusEl) { statusEl.textContent = "❌ Sync failed"; }
+      }
+    }
+
     function renderBoard() {
       const boardGrid = document.getElementById("boardGrid");
       boardGrid.innerHTML = "";
@@ -852,6 +889,18 @@
         card.className = "p-3 rounded-xl bg-slate-900 border border-slate-800 shadow-sm cursor-grab active:cursor-grabbing hover:border-blue-500/60 transition group flex flex-col justify-between h-full";
 
         let miniBar = getMiniBarHtml(item, false);
+        const isSunday = item.day === "Sun";
+        const currentSunKey = item.title.includes("1h Z2") ? "z2_60" : item.title.includes("90m") ? "z2_90" : item.title.includes("Ski") ? "ski" : "rest";
+        const sunPickerHtml = isSunday ? `
+          <div class="mt-2" onclick="event.stopPropagation()" ontouchstart="event.stopPropagation()">
+            <select class="sun-picker w-full px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-[10px] font-medium text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
+              <option value="rest" ${currentSunKey === 'rest' ? 'selected' : ''}>💤 Rest / Travel</option>
+              <option value="z2_60" ${currentSunKey === 'z2_60' ? 'selected' : ''}>🚴 1h Z2 Burner (46 TSS)</option>
+              <option value="z2_90" ${currentSunKey === 'z2_90' ? 'selected' : ''}>🚴 90m Base (65 TSS)</option>
+              <option value="ski" ${currentSunKey === 'ski' ? 'selected' : ''}>🎿 Ski Day (1,100 kcal)</option>
+            </select>
+            <div class="sun-sync-msg hidden text-[9px] font-mono text-emerald-400 mt-1 text-center"></div>
+          </div>` : "";
 
         card.innerHTML = `
           <div>
@@ -861,12 +910,30 @@
             </div>
             <h4 class="text-xs font-bold text-slate-100 group-hover:text-blue-400 transition line-clamp-1">${item.title}</h4>
             ${miniBar}
+            ${sunPickerHtml}
           </div>
           <div class="pt-2 border-t border-slate-800 flex items-center justify-between text-[10px] font-mono text-slate-400">
             <span class="${tss > 0 ? 'text-purple-400 font-semibold' : ''}">${tssText}</span>
             ${formBadgeHtml}
           </div>
         `;
+
+        if (isSunday) {
+          const picker = card.querySelector(".sun-picker");
+          const msgEl = card.querySelector(".sun-sync-msg");
+          picker.addEventListener("change", async e => {
+            const preset = SUNDAY_PRESETS[e.target.value];
+            if (!preset) return;
+            Object.assign(item, JSON.parse(JSON.stringify(preset)));
+            saveSchedule();
+            renderBoard();
+            if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
+            if (preset.zwo_xml) {
+              const newMsgEl = boardGrid.children[index]?.querySelector(".sun-sync-msg");
+              await pushSundayWorkoutToIntervals(item, newMsgEl);
+            }
+          });
+        }
 
         slot.appendChild(card);
         attachDragAndDrop(card, col, item.iso, item);

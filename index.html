@@ -440,8 +440,13 @@
 
         LIVE_TELEMETRY = freshData;
         initDashboard(freshData, encJson.updated_at);
-        setBtn(`✅ Synced!`);
-        setTimeout(() => setBtn(`<span>🔄</span> Sync All`), 3000);
+        setBtn(`<span class="animate-spin inline-block">⏳</span> Checking Intervals.icu...`);
+        const rec = await reconcileIntervalsCalendar();
+        const notes = [];
+        if (rec.cleaned > 0) notes.push(`${rec.cleaned} cleaned`);
+        if (rec.updated > 0) notes.push(`${rec.updated} updated`);
+        setBtn(notes.length ? `✅ Synced (${notes.join(", ")})` : `✅ Synced!`);
+        setTimeout(() => setBtn(`<span>🔄</span> Sync All`), 4000);
       } catch (err) {
         alert("Sync error: " + err.message);
         setBtn(`<span>🔄</span> Sync All`);
@@ -850,7 +855,69 @@
       if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
       if (preset.zwo_xml) {
         await pushSundayWorkoutToIntervals(item, findStatusEl?.());
+      } else {
+        await deleteIntervalsEventByIso(item.iso, findStatusEl?.());
       }
+    }
+
+    async function deleteIntervalsEventByIso(iso, statusEl) {
+      const intervalsKey = LIVE_TELEMETRY?.keys?.intervals;
+      if (!intervalsKey) return false;
+      try {
+        const auth = btoa(`API_KEY:${intervalsKey}`);
+        const headers = { "Authorization": `Basic ${auth}` };
+        const resp = await fetch(`https://intervals.icu/api/v1/athlete/0/events?oldest=${iso}&newest=${iso}`, { headers });
+        if (!resp.ok) return false;
+        const events = await resp.json();
+        const target = (events || []).find(e => e.category === "WORKOUT" && e.external_id === `antigravity_${iso}`);
+        if (!target) return false;
+        const del = await fetch(`https://intervals.icu/api/v1/athlete/0/events/${target.id}`, { method: "DELETE", headers });
+        if (del.ok && statusEl) {
+          statusEl.textContent = "🧹 Removed from Intervals.icu";
+          statusEl.classList.remove("hidden");
+          setTimeout(() => statusEl.classList.add("hidden"), 3000);
+        }
+        return del.ok;
+      } catch {
+        return false;
+      }
+    }
+
+    async function reconcileIntervalsCalendar() {
+      const intervalsKey = LIVE_TELEMETRY?.keys?.intervals;
+      if (!intervalsKey) return { cleaned: 0, updated: 0 };
+      const todayIso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+      const endD = new Date(now.getTime() + 21 * 86400000);
+      const endIso = `${endD.getFullYear()}-${String(endD.getMonth()+1).padStart(2,'0')}-${String(endD.getDate()).padStart(2,'0')}`;
+
+      const byIso = {};
+      Object.values(scheduleData).forEach(wList => wList.forEach(d => { byIso[d.iso] = d; }));
+
+      const auth = btoa(`API_KEY:${intervalsKey}`);
+      const headers = { "Authorization": `Basic ${auth}` };
+      let cleaned = 0, updated = 0;
+
+      try {
+        const resp = await fetch(`https://intervals.icu/api/v1/athlete/0/events?oldest=${todayIso}&newest=${endIso}`, { headers });
+        if (!resp.ok) return { cleaned, updated };
+        const events = await resp.json();
+        for (const ev of (events || [])) {
+          if (ev.category !== "WORKOUT" || !(ev.external_id || "").startsWith("antigravity_")) continue;
+          const evIso = (ev.start_date_local || "").slice(0, 10);
+          const plan = byIso[evIso];
+          if (!plan) continue;
+          if (plan.type === "rest" || plan.type === "gym") {
+            const del = await fetch(`https://intervals.icu/api/v1/athlete/0/events/${ev.id}`, { method: "DELETE", headers });
+            if (del.ok) cleaned++;
+          } else if (plan.zwo_xml && ev.name !== plan.title) {
+            await pushSundayWorkoutToIntervals(plan);
+            updated++;
+          }
+        }
+      } catch (err) {
+        console.warn("Intervals reconcile failed:", err);
+      }
+      return { cleaned, updated };
     }
 
     async function pushSundayWorkoutToIntervals(item, statusEl) {

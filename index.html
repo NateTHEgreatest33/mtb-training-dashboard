@@ -720,6 +720,9 @@
       renderBoard();
       if (activeView === "month") renderMonthView();
       if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
+
+      const todayIso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+      [a, b].filter(x => x.iso >= todayIso).forEach(x => syncItemToIntervals(x));
     }
 
     function attachDragAndDrop(dragEl, dropEl, iso, item) {
@@ -909,7 +912,7 @@
           if (plan.type === "rest" || plan.type === "gym") {
             const del = await fetch(`https://intervals.icu/api/v1/athlete/0/events/${ev.id}`, { method: "DELETE", headers });
             if (del.ok) cleaned++;
-          } else if (plan.zwo_xml && ev.name !== plan.title) {
+          } else if (getWorkoutZwoXml(plan) && ev.name !== plan.title) {
             await pushSundayWorkoutToIntervals(plan);
             updated++;
           }
@@ -920,9 +923,54 @@
       return { cleaned, updated };
     }
 
+    function escXml(s) {
+      return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function getWorkoutZwoXml(item) {
+      if (!item || item.type === "rest" || item.type === "gym") return null;
+      if (item.zwo_xml) return item.zwo_xml;
+      const mins = parseInt(item.duration) || 60;
+      const cad = parseInt(item.cad) || 86;
+      const title = item.title || "Training Ride";
+      const t = title.toLowerCase();
+      let blocks = "";
+
+      if (t.includes("2x20")) {
+        blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.75"/><SteadyState Duration="1200" Power="0.89" Cadence="${cad}"/><SteadyState Duration="300" Power="0.55" Cadence="85"/><SteadyState Duration="1200" Power="0.91" Cadence="${cad}"/><Cooldown Duration="900" PowerLow="0.65" PowerHigh="0.45"/>`;
+      } else if (t.includes("3x15")) {
+        blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.75"/><SteadyState Duration="900" Power="0.90" Cadence="${cad}"/><SteadyState Duration="300" Power="0.55" Cadence="85"/><SteadyState Duration="900" Power="0.90" Cadence="${cad}"/><SteadyState Duration="300" Power="0.55" Cadence="85"/><SteadyState Duration="900" Power="0.91" Cadence="${cad}"/><Cooldown Duration="600" PowerLow="0.65" PowerHigh="0.45"/>`;
+      } else if (t.includes("tempo / ss") || t.includes("combo")) {
+        blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.72"/><SteadyState Duration="1200" Power="0.84" Cadence="${cad}"/><SteadyState Duration="300" Power="0.55" Cadence="85"/><SteadyState Duration="1200" Power="0.89" Cadence="${cad}"/><Cooldown Duration="600" PowerLow="0.65" PowerHigh="0.45"/>`;
+      } else if (t.includes("surge")) {
+        blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.72"/><SteadyState Duration="600" Power="0.84" Cadence="${cad}"/><SteadyState Duration="30" Power="1.05" Cadence="95"/><SteadyState Duration="180" Power="0.55" Cadence="85"/><SteadyState Duration="600" Power="0.84" Cadence="${cad}"/><SteadyState Duration="30" Power="1.05" Cadence="95"/><SteadyState Duration="180" Power="0.55" Cadence="85"/><SteadyState Duration="600" Power="0.84" Cadence="${cad}"/><SteadyState Duration="30" Power="1.05" Cadence="95"/><Cooldown Duration="750" PowerLow="0.65" PowerHigh="0.45"/>`;
+      } else if (t.includes("opener")) {
+        blocks = `<Warmup Duration="600" PowerLow="0.48" PowerHigh="0.70"/><SteadyState Duration="180" Power="0.90" Cadence="92"/><SteadyState Duration="180" Power="0.55" Cadence="85"/><SteadyState Duration="180" Power="0.90" Cadence="92"/><SteadyState Duration="180" Power="0.55" Cadence="85"/><SteadyState Duration="180" Power="0.90" Cadence="92"/><Cooldown Duration="1200" PowerLow="0.62" PowerHigh="0.45"/>`;
+      } else {
+        const steadySecs = Math.max(600, mins * 60 - 960);
+        const pwr = t.includes("easy") || t.includes("z1") ? "0.60" : mins >= 90 ? "0.63" : "0.65";
+        blocks = `<Warmup Duration="480" PowerLow="0.48" PowerHigh="0.63"/><SteadyState Duration="${steadySecs}" Power="${pwr}" Cadence="${cad}"/><Cooldown Duration="480" PowerLow="0.60" PowerHigh="0.45"/>`;
+      }
+
+      return `<workout_file><author>Antigravity</author><name>${escXml(title)}</name><description>${escXml(item.desc || "")}</description><sportType>bike</sportType><workout>${blocks}</workout></workout_file>`;
+    }
+
+    async function syncItemToIntervals(item) {
+      if (!LIVE_TELEMETRY?.keys?.intervals || !item) return;
+      const lbl = document.getElementById("lastUpdatedLabel");
+      if (getWorkoutZwoXml(item)) {
+        await pushSundayWorkoutToIntervals(item);
+        if (lbl) lbl.textContent = `✅ Synced ${item.title} (${item.date}) to Intervals.icu`;
+      } else {
+        await deleteIntervalsEventByIso(item.iso);
+        if (lbl) lbl.textContent = `🧹 Cleared ${item.date} on Intervals.icu`;
+      }
+    }
+
     async function pushSundayWorkoutToIntervals(item, statusEl) {
       const intervalsKey = LIVE_TELEMETRY?.keys?.intervals;
-      if (!intervalsKey || !item.zwo_xml) return;
+      const zwoXml = getWorkoutZwoXml(item);
+      if (!intervalsKey || !zwoXml) return;
       if (statusEl) { statusEl.textContent = "⏳ Syncing..."; statusEl.classList.remove("hidden"); }
       try {
         const auth = btoa(`API_KEY:${intervalsKey}`);
@@ -931,8 +979,8 @@
           headers: { "Authorization": `Basic ${auth}`, "Content-Type": "application/json" },
           body: JSON.stringify([{
             category: "WORKOUT", start_date_local: `${item.iso}T00:00:00`, type: "Ride",
-            external_id: `antigravity_${item.iso}`, filename: item.file || `sunday_${item.iso}.zwo`,
-            name: item.title, file_contents: item.zwo_xml
+            external_id: `antigravity_${item.iso}`, filename: item.file || `workout_${item.iso}.zwo`,
+            name: item.title, file_contents: zwoXml
           }])
         });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);

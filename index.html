@@ -314,6 +314,34 @@
       return bytes;
     }
 
+    function bytesToB64(bytes) {
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+
+    async function encryptPayload(plainObj, password) {
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const baseKey = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+      const aesKey = await crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" },
+        baseKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt"]
+      );
+      const plainBytes = new TextEncoder().encode(JSON.stringify(plainObj));
+      const cipherBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, plainBytes);
+      return {
+        v: 1,
+        salt: bytesToB64(salt),
+        iv: bytesToB64(iv),
+        ciphertext: bytesToB64(new Uint8Array(cipherBuf)),
+        updated_at: plainObj.updated_at || new Date().toISOString()
+      };
+    }
+
     async function decryptPayload(encJson, password) {
       const salt = b64ToBytes(encJson.salt);
       const iv = b64ToBytes(encJson.iv);
@@ -363,6 +391,7 @@
         loginGate.classList.add("hidden");
         appContainer.classList.remove("hidden");
         initDashboard(data, encJson.updated_at);
+        pullCloudSchedule();
       } catch (err) {
         localStorage.removeItem("mtb_dash_pw");
         loginError.textContent = "Incorrect password or unable to decrypt data.";
@@ -440,6 +469,8 @@
 
         LIVE_TELEMETRY = freshData;
         initDashboard(freshData, encJson.updated_at);
+        setBtn(`<span class="animate-spin inline-block">⏳</span> Syncing Schedule...`);
+        await pullCloudSchedule();
         setBtn(`<span class="animate-spin inline-block">⏳</span> Checking Intervals.icu...`);
         const rec = await reconcileIntervalsCalendar();
         const notes = [];
@@ -579,10 +610,79 @@
       renderConsistencyGrid();
     }
 
+    let cloudPushTimer = null;
+
+    async function pushCloudSchedule() {
+      const ghPat = LIVE_TELEMETRY?.keys?.github_pat;
+      if (!ghPat || !CURRENT_PASSWORD) return;
+      const updatedAt = localStorage.getItem("athlete_training_updated_at") || new Date().toISOString();
+      const apiUrl = "https://api.github.com/repos/NateTHEgreatest33/mtb-training-dashboard/contents/schedule.enc.json";
+      const ghHeaders = { "Authorization": `Bearer ${ghPat}`, "Accept": "application/vnd.github+json", "Content-Type": "application/json" };
+      try {
+        let sha = null;
+        const getResp = await fetch(`${apiUrl}?t=${Date.now()}`, { headers: ghHeaders });
+        if (getResp.ok) {
+          const meta = await getResp.json();
+          sha = meta.sha;
+        }
+        const encObj = await encryptPayload({ schedule: scheduleData, updated_at: updatedAt }, CURRENT_PASSWORD);
+        const contentB64 = bytesToB64(new TextEncoder().encode(JSON.stringify(encObj, null, 2)));
+        const body = { message: "sync: update encrypted training schedule", content: contentB64 };
+        if (sha) body.sha = sha;
+        const putResp = await fetch(apiUrl, { method: "PUT", headers: ghHeaders, body: JSON.stringify(body) });
+        if (putResp.ok) {
+          const lbl = document.getElementById("lastUpdatedLabel");
+          if (lbl) lbl.textContent = `☁️ Cloud Schedule Synced (${new Date(updatedAt).toLocaleTimeString()})`;
+        }
+      } catch (err) {
+        console.warn("Cloud schedule push failed:", err);
+      }
+    }
+
+    async function pullCloudSchedule() {
+      const ghPat = LIVE_TELEMETRY?.keys?.github_pat;
+      if (!ghPat || !CURRENT_PASSWORD) return;
+      const apiUrl = `https://api.github.com/repos/NateTHEgreatest33/mtb-training-dashboard/contents/schedule.enc.json?t=${Date.now()}`;
+      try {
+        const resp = await fetch(apiUrl, { headers: { "Authorization": `Bearer ${ghPat}`, "Accept": "application/vnd.github+json" } });
+        if (resp.status === 404) {
+          await pushCloudSchedule();
+          return;
+        }
+        if (!resp.ok) return;
+        const meta = await resp.json();
+        const encJson = JSON.parse(new TextDecoder().decode(b64ToBytes(meta.content.replace(/\n/g, ""))));
+        const cloud = await decryptPayload(encJson, CURRENT_PASSWORD);
+        const cloudTs = Date.parse(cloud.updated_at || encJson.updated_at || 0) || 0;
+        const localTs = Date.parse(localStorage.getItem("athlete_training_updated_at") || 0) || 0;
+
+        if (cloud?.schedule && cloudTs > localTs) {
+          scheduleData = { ...DEFAULT_WEEKS, ...cloud.schedule };
+          localStorage.setItem("athlete_training_schedule", JSON.stringify(scheduleData));
+          localStorage.setItem("athlete_training_updated_at", cloud.updated_at || encJson.updated_at);
+          renderBoard();
+          if (activeView === "month") renderMonthView();
+          calculateTotals();
+          checkGuardrails();
+          if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
+          const lbl = document.getElementById("lastUpdatedLabel");
+          if (lbl) lbl.textContent = `☁️ Pulled Cloud Schedule (${new Date(cloudTs).toLocaleTimeString()})`;
+        } else if (localTs > cloudTs) {
+          await pushCloudSchedule();
+        }
+      } catch (err) {
+        console.warn("Cloud schedule pull failed:", err);
+      }
+    }
+
     function saveSchedule() {
+      const ts = new Date().toISOString();
       localStorage.setItem("athlete_training_schedule", JSON.stringify(scheduleData));
+      localStorage.setItem("athlete_training_updated_at", ts);
       calculateTotals();
       checkGuardrails();
+      clearTimeout(cloudPushTimer);
+      cloudPushTimer = setTimeout(() => pushCloudSchedule(), 1200);
     }
 
     function estimateTss(item) {

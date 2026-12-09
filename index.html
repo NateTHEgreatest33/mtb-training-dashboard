@@ -293,6 +293,7 @@
         <button id="closeResyncBtn" class="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer">✕</button>
       </div>
       <div id="aiAdaptBody" class="space-y-3 overflow-y-auto text-xs">
+        <div id="aiChangesPreview" class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5"></div>
         <div class="space-y-2 p-3 rounded-xl bg-slate-950 border border-slate-800">
           <label for="aiUserNote" class="block font-semibold text-slate-300">Why are you changing things? <span class="text-slate-500 font-normal">(optional)</span></label>
           <textarea id="aiUserNote" rows="2" placeholder="e.g., Legs feel heavy from skiing, only have 45m tomorrow, moved Tue ride to Thu for work..." class="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 resize-none"></textarea>
@@ -1363,7 +1364,24 @@
 
     document.getElementById("closeModalBtn").addEventListener("click", () => document.getElementById("workoutModal").classList.add("hidden"));
     document.getElementById("weekSelector").addEventListener("change", e => { currentWeek = e.target.value; renderBoard(); });
-    document.getElementById("resetWeekBtn").addEventListener("click", () => { scheduleData[currentWeek] = JSON.parse(JSON.stringify(DEFAULT_WEEKS[currentWeek])); saveSchedule(); renderBoard(); });
+    document.getElementById("resetWeekBtn").addEventListener("click", () => {
+      if (activeView === "month") {
+        const prefix = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-`;
+        Object.keys(DEFAULT_WEEKS).forEach(wKey => {
+          const touchesMonth = DEFAULT_WEEKS[wKey].some(d => d.iso.startsWith(prefix)) ||
+            (scheduleData[wKey] || []).some(d => d.iso.startsWith(prefix));
+          if (touchesMonth) {
+            scheduleData[wKey] = JSON.parse(JSON.stringify(DEFAULT_WEEKS[wKey]));
+          }
+        });
+      } else {
+        scheduleData[currentWeek] = JSON.parse(JSON.stringify(DEFAULT_WEEKS[currentWeek]));
+      }
+      saveSchedule();
+      renderBoard();
+      renderMonthView();
+      if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
+    });
 
     // --- Week / Month / Trails View Toggle ---
     let activeView = "week";
@@ -1392,6 +1410,7 @@
       monthContainer.classList.toggle("hidden", mode !== "month");
       monthPickerWrap.classList.toggle("hidden", mode !== "month");
       trailsContainer.classList.toggle("hidden", mode !== "trails");
+      document.getElementById("resetWeekBtn").textContent = mode === "month" ? "Reset Month" : "Reset Week";
 
       if (mode === "month") renderMonthView();
       if (mode === "trails") renderTrailsView();
@@ -1564,9 +1583,24 @@
     const aiUserNote = document.getElementById("aiUserNote");
     const aiModelSelect = document.getElementById("aiModelSelect");
     const aiLoadingText = document.getElementById("aiLoadingText");
+    const aiChangesPreview = document.getElementById("aiChangesPreview");
     const runAiCoachBtn = document.getElementById("runAiCoachBtn");
     let latestAdaptedEvents = [];
     let fallbackSummaryText = "";
+
+    function getPlanChangesList() {
+      const defByIso = {};
+      Object.values(DEFAULT_WEEKS).forEach(w => w.forEach(d => { defByIso[d.iso] = d; }));
+      const changes = [];
+      Object.values(scheduleData).forEach(w => w.forEach(cur => {
+        const def = defByIso[cur.iso];
+        if (!def) return;
+        if (cur.title !== def.title || cur.duration !== def.duration || cur.type !== def.type) {
+          changes.push({ iso: cur.iso, day: cur.day, date: cur.date, fromTitle: def.title, toTitle: cur.title, duration: cur.duration });
+        }
+      }));
+      return changes.sort((a, b) => a.iso.localeCompare(b.iso));
+    }
 
     const savedAiModel = localStorage.getItem("mtb_ai_model");
     if (savedAiModel && [...aiModelSelect.options].some(o => o.value === savedAiModel)) {
@@ -1584,7 +1618,15 @@
 
     document.getElementById("syncZwiftBtn").addEventListener("click", () => {
       const current = scheduleData[currentWeek] || [];
+      const changes = getPlanChangesList();
       fallbackSummaryText = `🔄 Week ${currentWeek} Schedule:\n` + current.map(i => `- ${i.day} (${i.iso}): ${i.title} [${i.duration}]`).join("\n");
+
+      aiChangesPreview.innerHTML = changes.length
+        ? `<div class="flex items-center justify-between"><span class="font-semibold text-slate-200">Changes You Made (${changes.length})</span><span class="text-[10px] font-mono text-blue-400">Will be evaluated &amp; synced</span></div>` +
+          `<div class="space-y-1 max-h-28 overflow-y-auto">` +
+          changes.map(c => `<div class="flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-[11px]"><span class="font-mono text-slate-400 shrink-0">${c.day} ${c.date}</span><span class="truncate text-slate-300"><span class="line-through text-slate-500">${c.fromTitle}</span> → <strong class="text-emerald-400">${c.toTitle}</strong></span></div>`).join("") +
+          `</div>`
+        : `<div class="text-slate-400">No manual swaps from the default plan yet — evaluating Week ${currentWeek} &amp; current vitals.</div>`;
 
       resyncModal.classList.remove("hidden");
       aiLoading.classList.add("hidden");
@@ -1606,6 +1648,10 @@
 
       const selectedModel = aiModelSelect.value || "gemini-2.5-flash";
       const userNote = aiUserNote.value.trim();
+      const changes = getPlanChangesList();
+      const changesSummary = changes.length
+        ? changes.map(c => `${c.iso} (${c.day}): changed "${c.fromTitle}" -> "${c.toTitle}" (${c.duration})`).join("\n")
+        : "None";
       aiLoadingText.textContent = `Evaluating Garmin vitals + Week ${currentWeek} with ${selectedModel}...`;
       aiLoading.classList.remove("hidden");
       aiResult.classList.add("hidden");
@@ -1620,6 +1666,8 @@
 Today's Garmin Vitals: Sleep ${vitals.sleep_hrs}h (Score ${vitals.sleep_score}), RHR ${vitals.rhr} bpm, HRV ${vitals.hrv_status} (${vitals.hrv_avg}ms).
 Intervals.icu Load: CTL ${intervalsLatest.ctl}, ATL ${intervalsLatest.atl}, Form ${intervalsLatest.tsb}.
 Athlete's Note / Reason for Changes: ${userNote || "None provided — evaluate current schedule and vitals."}
+Detected Plan Changes vs Default:
+${changesSummary}
 Current Week ${currentWeek} Schedule (user may have dragged/swapped days):
 ${current.map(i => `${i.iso} (${i.day}): ${i.title} | type=${i.type} | duration=${i.duration} | pwr=${i.pwr}`).join("\n")}
 

@@ -1741,24 +1741,32 @@
 
       const vitals = LIVE_TELEMETRY?.garmin?.vitals || {};
       const intervalsLatest = LIVE_TELEMETRY?.intervals?.latest || {};
+      const todayIso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+      const upcomingDays = [];
+      Object.values(scheduleData).forEach(w => w.forEach(d => {
+        if (d.iso >= todayIso && upcomingDays.length < 21) upcomingDays.push(d);
+      }));
 
       const sysPrompt = `You are an elite MTB/Gravel cycling coach. Athlete: Training for Unbound 100 & Iceman Cometh, indoor FTP ~250W, 2x full-body lifting.
+Today's Date: ${todayIso}
 Today's Garmin Vitals: Sleep ${vitals.sleep_hrs}h (Score ${vitals.sleep_score}), RHR ${vitals.rhr} bpm, HRV ${vitals.hrv_status} (${vitals.hrv_avg}ms).
 Intervals.icu Load: CTL ${intervalsLatest.ctl}, ATL ${intervalsLatest.atl}, Form ${intervalsLatest.tsb}.
 Athlete's Note / Reason for Changes: ${userNote || "None provided — evaluate current schedule and vitals."}
-Detected Plan Changes vs Default:
+Detected Plan Changes vs Baseline:
 ${changesSummary}
-Current Week ${currentWeek} Schedule (user may have dragged/swapped days):
+Current Week ${currentWeek} Schedule:
 ${current.map(i => `${i.iso} (${i.day}): ${i.title} | type=${i.type} | duration=${i.duration} | pwr=${i.pwr}`).join("\n")}
+Upcoming 3-Week Window:
+${upcomingDays.map(i => `${i.iso} (${i.day}): ${i.title} | type=${i.type} | duration=${i.duration}`).join("\n")}
 
 Evaluate this layout for recovery/lifting conflicts and the athlete's note. Return STRICT JSON ONLY (no markdown fences) with:
 {
   "coach_note": "2-3 sentence concise assessment & advice",
   "adjustments": [
-    { "iso": "YYYY-MM-DD", "title": "Workout Title", "duration": "60 min", "pwr": "165W (66%)", "reason": "Why adjusted", "zwo_xml": "<workout_file><name>...</name><sportType>bike</sportType><workout><Warmup Duration=\\"600\\" PowerLow=\\"0.50\\" PowerHigh=\\"0.68\\"/><SteadyState Duration=\\"2400\\" Power=\\"0.68\\"/><Cooldown Duration=\\"600\\" PowerLow=\\"0.65\\" PowerHigh=\\"0.45\\"/></workout></workout_file>" }
+    { "iso": "YYYY-MM-DD", "type": "endurance", "title": "Workout Title", "duration": "60 min", "pwr": "165W (66%)", "reason": "Why adjusted", "zwo_xml": "<workout_file><name>...</name><sportType>bike</sportType><workout><Warmup Duration=\\"600\\" PowerLow=\\"0.50\\" PowerHigh=\\"0.68\\"/><SteadyState Duration=\\"2400\\" Power=\\"0.68\\"/><Cooldown Duration=\\"600\\" PowerLow=\\"0.65\\" PowerHigh=\\"0.45\\"/></workout></workout_file>" }
   ]
 }
-Only include adjustments for cycling days that need tweaking or syncing to Zwift/Intervals.icu.`;
+Use "type": "endurance" (Zone 2), "intervals" (Sweet Spot/Tempo/Threshold), or "long" (90m+ base). Only include adjustments for cycling days that need adding, tweaking, or syncing to Zwift/Intervals.icu.`;
 
       try {
         const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${geminiKey}`, {
@@ -1801,10 +1809,28 @@ Only include adjustments for cycling days that need tweaking or syncing to Zwift
       pushIntervalsBtn.disabled = true;
       pushIntervalsBtn.textContent = "Pushing to Intervals.icu...";
 
+      const updatedWeeks = new Set();
       const eventsPayload = latestAdaptedEvents.filter(a => a.zwo_xml).map(adj => {
-        Object.values(scheduleData).forEach(wList => {
+        const tLower = (adj.title || "").toLowerCase();
+        const mins = parseInt(adj.duration) || 60;
+        const inferredType = ["intervals", "endurance", "long"].includes(adj.type)
+          ? adj.type
+          : (tLower.includes("sweet") || tLower.includes("tempo") || tLower.includes("thresh") || tLower.includes("surge") || tLower.includes("opener"))
+            ? "intervals"
+            : mins >= 90 ? "long" : "endurance";
+        Object.entries(scheduleData).forEach(([wKey, wList]) => {
           const match = wList.find(x => x.iso === adj.iso);
-          if (match) { match.title = adj.title; match.duration = adj.duration; match.pwr = adj.pwr; }
+          if (match) {
+            match.type = inferredType;
+            match.title = adj.title;
+            match.duration = adj.duration;
+            match.pwr = adj.pwr;
+            match.desc = adj.reason || match.desc;
+            match.zwo_xml = adj.zwo_xml;
+            match.profileType = inferredType === "intervals" ? "sweetspot" : inferredType === "long" ? "long" : "zone2";
+            delete match.tss;
+            updatedWeeks.add(wKey);
+          }
         });
         return {
           category: "WORKOUT",
@@ -1827,10 +1853,10 @@ Only include adjustments for cycling days that need tweaking or syncing to Zwift
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         lockBaselineSchedule();
         renderChangesPreview();
-        renderBoard();
-        if (activeView === "month") renderMonthView();
+        if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
+        const weekNote = updatedWeeks.size ? ` (Weeks: ${[...updatedWeeks].join(", ")})` : "";
         pushStatusMsg.className = "p-2.5 rounded-lg text-xs font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30";
-        pushStatusMsg.textContent = `✅ Pushed ${eventsPayload.length} workout(s) to Intervals.icu & locked baseline!`;
+        pushStatusMsg.textContent = `✅ Pushed ${eventsPayload.length} workout(s) to Intervals.icu${weekNote} & locked baseline!`;
         pushStatusMsg.classList.remove("hidden");
         pushIntervalsBtn.disabled = true;
         pushIntervalsBtn.className = "px-4 py-2 bg-emerald-950/70 text-emerald-300 border border-emerald-500/30 rounded-lg text-xs font-bold cursor-default";

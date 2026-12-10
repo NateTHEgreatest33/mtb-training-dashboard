@@ -1706,6 +1706,9 @@
       aiLoading.classList.add("hidden");
       aiResult.classList.add("hidden");
       pushIntervalsBtn.classList.add("hidden");
+      pushIntervalsBtn.disabled = false;
+      pushIntervalsBtn.className = "hidden px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer";
+      pushIntervalsBtn.textContent = "Apply & Push to Intervals.icu (Zwift + Garmin)";
       pushStatusMsg.classList.add("hidden");
       setTimeout(() => aiUserNote.focus(), 50);
     });
@@ -1730,6 +1733,9 @@
       aiLoading.classList.remove("hidden");
       aiResult.classList.add("hidden");
       pushIntervalsBtn.classList.add("hidden");
+      pushIntervalsBtn.disabled = false;
+      pushIntervalsBtn.className = "hidden px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer";
+      pushIntervalsBtn.textContent = "Apply & Push to Intervals.icu (Zwift + Garmin)";
       pushStatusMsg.classList.add("hidden");
       runAiCoachBtn.disabled = true;
 
@@ -1826,11 +1832,13 @@ Only include adjustments for cycling days that need tweaking or syncing to Zwift
         pushStatusMsg.className = "p-2.5 rounded-lg text-xs font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30";
         pushStatusMsg.textContent = `✅ Pushed ${eventsPayload.length} workout(s) to Intervals.icu & locked baseline!`;
         pushStatusMsg.classList.remove("hidden");
+        pushIntervalsBtn.disabled = true;
+        pushIntervalsBtn.className = "px-4 py-2 bg-emerald-950/70 text-emerald-300 border border-emerald-500/30 rounded-lg text-xs font-bold cursor-default";
+        pushIntervalsBtn.textContent = "✅ Done — Pushed & Locked";
       } catch (err) {
         pushStatusMsg.className = "p-2.5 rounded-lg text-xs font-mono bg-red-500/15 text-red-400 border border-red-500/30";
         pushStatusMsg.textContent = "❌ Push failed: " + err.message;
         pushStatusMsg.classList.remove("hidden");
-      } finally {
         pushIntervalsBtn.disabled = false;
         pushIntervalsBtn.textContent = "Apply & Push to Intervals.icu (Zwift + Garmin)";
       }

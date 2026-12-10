@@ -325,7 +325,10 @@
         </div>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
-        <button id="copyResyncBtn" class="px-3 py-1.5 bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800 rounded-lg text-xs cursor-pointer">Copy Text Summary</button>
+        <div class="flex items-center gap-2">
+          <button id="copyResyncBtn" class="px-3 py-1.5 bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800 rounded-lg text-xs cursor-pointer">Copy Text Summary</button>
+          <button id="lockBaselineBtn" class="hidden px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-semibold cursor-pointer">🔒 Lock Plan</button>
+        </div>
         <button id="pushIntervalsBtn" class="hidden px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer">
           Apply &amp; Push to Intervals.icu (Zwift + Garmin)
         </button>
@@ -537,9 +540,9 @@
       "3": [
         { id: "w3-mon", day: "Mon", date: "Dec 7", iso: "2026-12-07", type: "gym", title: "Full Body Lift A", duration: "50 min", pwr: "N/A", cad: "N/A", burn: "330 kcal", desc: "Hack Squats (3x8), EMOM Pull-ups (6x5), DB Shoulder Press, Leg Curls + Deadbugs." },
         { id: "w3-tue", day: "Tue", date: "Dec 8", iso: "2026-12-08", type: "intervals", title: "Sweet Spot 2x20m", duration: "70 min", pwr: "245W (91%)", cad: "90 rpm", burn: "750 kcal", desc: "Peak Block 1 Sweet Spot: 2x 20m @ 242-250W.", file: "Phase1_SweetSpot_2x15m.zwo", profileType: "sweetspot" },
-        { id: "w3-wed", day: "Wed", date: "Dec 9", iso: "2026-12-09", type: "endurance", title: "Zone 2 Aerobic", duration: "75 min", pwr: "175W (70%)", cad: "85 rpm", burn: "780 kcal", desc: "Steady fat oxidation ride @ 170-190W.", file: "Phase1_Aerobic_Cadence_Pyramid.zwo", profileType: "zone2" },
+        { id: "w3-wed", day: "Wed", date: "Dec 9", iso: "2026-12-09", type: "gym", title: "Full Body Lift B", duration: "45 min", pwr: "N/A", cad: "N/A", burn: "310 kcal", desc: "5s eccentric rows + Leg Press + Pallof Press." },
         { id: "w3-thu", day: "Thu", date: "Dec 10", iso: "2026-12-10", type: "intervals", title: "Tempo / SS Combo", duration: "65 min", pwr: "225W (88%)", cad: "88 rpm", burn: "690 kcal", desc: "Sustained tempo & sweet spot durability blocks.", file: "Phase1_SweetSpot_2x15m.zwo", profileType: "sweetspot" },
-        { id: "w3-fri", day: "Fri", date: "Dec 11", iso: "2026-12-11", type: "gym", title: "Full Body Lift B", duration: "45 min", pwr: "N/A", cad: "N/A", burn: "310 kcal", desc: "5s eccentric rows + Leg Press + Pallof Press." },
+        { id: "w3-fri", day: "Fri", date: "Dec 11", iso: "2026-12-11", type: "endurance", title: "Zone 2 Aerobic", duration: "75 min", pwr: "175W (70%)", cad: "85 rpm", burn: "780 kcal", desc: "Steady fat oxidation ride @ 170-190W.", file: "Phase1_Aerobic_Cadence_Pyramid.zwo", profileType: "zone2" },
         { id: "w3-sat", day: "Sat", date: "Dec 12", iso: "2026-12-12", type: "long", title: "2.5h Long Base", duration: "150 min", pwr: "170W (68%)", cad: "85 rpm", burn: "1,400 kcal", desc: "Block 1 peak weekend endurance. Target 50g carbs/hr.", file: "Phase1_Long_Base_2h_SaddleSaver.zwo", profileType: "long" },
         { id: "w3-sun", day: "Sun", date: "Dec 13", iso: "2026-12-13", type: "rest", title: "Zwift Spin or Off", duration: "45 min", pwr: "120W (48%)", cad: "85 rpm", burn: "250 kcal", desc: "Easy recovery spin (<120W) or full rest." }
       ],
@@ -698,7 +701,9 @@
       localStorage.setItem("athlete_training_version", DATA_VERSION);
     }
     const savedWeeks = JSON.parse(localStorage.getItem("athlete_training_schedule") || "{}");
+    const savedBaseline = JSON.parse(localStorage.getItem("athlete_training_baseline") || "{}");
     let scheduleData = { ...DEFAULT_WEEKS, ...savedWeeks };
+    let baselineSchedule = { ...DEFAULT_WEEKS, ...savedBaseline };
     let currentWeek = detectCurrentWeek();
     let draggedItem = null;
     let completedDatesSet = new Set();
@@ -753,7 +758,7 @@
           const meta = await getResp.json();
           sha = meta.sha;
         }
-        const encObj = await encryptPayload({ schedule: scheduleData, updated_at: updatedAt }, CURRENT_PASSWORD);
+        const encObj = await encryptPayload({ schedule: scheduleData, baseline: baselineSchedule, updated_at: updatedAt }, CURRENT_PASSWORD);
         const contentB64 = bytesToB64(new TextEncoder().encode(JSON.stringify(encObj, null, 2)));
         const body = { message: "sync: update encrypted training schedule", content: contentB64 };
         if (sha) body.sha = sha;
@@ -786,6 +791,10 @@
 
         if (cloud?.schedule && cloudTs > localTs) {
           scheduleData = { ...DEFAULT_WEEKS, ...cloud.schedule };
+          if (cloud.baseline) {
+            baselineSchedule = { ...DEFAULT_WEEKS, ...cloud.baseline };
+            localStorage.setItem("athlete_training_baseline", JSON.stringify(baselineSchedule));
+          }
           localStorage.setItem("athlete_training_schedule", JSON.stringify(scheduleData));
           localStorage.setItem("athlete_training_updated_at", cloud.updated_at || encJson.updated_at);
           renderBoard();
@@ -1368,14 +1377,15 @@
       if (activeView === "month") {
         const prefix = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-`;
         Object.keys(DEFAULT_WEEKS).forEach(wKey => {
-          const touchesMonth = DEFAULT_WEEKS[wKey].some(d => d.iso.startsWith(prefix)) ||
+          const baseWeek = baselineSchedule[wKey] || DEFAULT_WEEKS[wKey];
+          const touchesMonth = baseWeek.some(d => d.iso.startsWith(prefix)) ||
             (scheduleData[wKey] || []).some(d => d.iso.startsWith(prefix));
           if (touchesMonth) {
-            scheduleData[wKey] = JSON.parse(JSON.stringify(DEFAULT_WEEKS[wKey]));
+            scheduleData[wKey] = JSON.parse(JSON.stringify(baseWeek));
           }
         });
       } else {
-        scheduleData[currentWeek] = JSON.parse(JSON.stringify(DEFAULT_WEEKS[currentWeek]));
+        scheduleData[currentWeek] = JSON.parse(JSON.stringify(baselineSchedule[currentWeek] || DEFAULT_WEEKS[currentWeek]));
       }
       saveSchedule();
       renderBoard();
@@ -1584,23 +1594,49 @@
     const aiModelSelect = document.getElementById("aiModelSelect");
     const aiLoadingText = document.getElementById("aiLoadingText");
     const aiChangesPreview = document.getElementById("aiChangesPreview");
+    const lockBaselineBtn = document.getElementById("lockBaselineBtn");
     const runAiCoachBtn = document.getElementById("runAiCoachBtn");
     let latestAdaptedEvents = [];
     let fallbackSummaryText = "";
 
+    function lockBaselineSchedule() {
+      baselineSchedule = JSON.parse(JSON.stringify(scheduleData));
+      localStorage.setItem("athlete_training_baseline", JSON.stringify(baselineSchedule));
+      saveSchedule();
+    }
+
     function getPlanChangesList() {
-      const defByIso = {};
-      Object.values(DEFAULT_WEEKS).forEach(w => w.forEach(d => { defByIso[d.iso] = d; }));
+      const baseByIso = {};
+      Object.values(baselineSchedule).forEach(w => w.forEach(d => { baseByIso[d.iso] = d; }));
       const changes = [];
       Object.values(scheduleData).forEach(w => w.forEach(cur => {
-        const def = defByIso[cur.iso];
-        if (!def) return;
-        if (cur.title !== def.title || cur.duration !== def.duration || cur.type !== def.type) {
-          changes.push({ iso: cur.iso, day: cur.day, date: cur.date, fromTitle: def.title, toTitle: cur.title, duration: cur.duration });
+        const base = baseByIso[cur.iso];
+        if (!base) return;
+        if (cur.title !== base.title || cur.duration !== base.duration || cur.type !== base.type) {
+          changes.push({ iso: cur.iso, day: cur.day, date: cur.date, fromTitle: base.title, toTitle: cur.title, duration: cur.duration });
         }
       }));
       return changes.sort((a, b) => a.iso.localeCompare(b.iso));
     }
+
+    function renderChangesPreview() {
+      const changes = getPlanChangesList();
+      lockBaselineBtn.classList.toggle("hidden", changes.length === 0);
+      aiChangesPreview.innerHTML = changes.length
+        ? `<div class="flex items-center justify-between"><span class="font-semibold text-slate-200">Changes Since Last Lock (${changes.length})</span><span class="text-[10px] font-mono text-blue-400">Will be evaluated &amp; locked on Apply</span></div>` +
+          `<div class="space-y-1 max-h-28 overflow-y-auto">` +
+          changes.map(c => `<div class="flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-[11px]"><span class="font-mono text-slate-400 shrink-0">${c.day} ${c.date}</span><span class="truncate text-slate-300"><span class="line-through text-slate-500">${c.fromTitle}</span> → <strong class="text-emerald-400">${c.toTitle}</strong></span></div>`).join("") +
+          `</div>`
+        : `<div class="text-slate-400">No unlocked changes — evaluating current Week ${currentWeek} &amp; vitals.</div>`;
+    }
+
+    lockBaselineBtn.addEventListener("click", () => {
+      lockBaselineSchedule();
+      renderChangesPreview();
+      pushStatusMsg.className = "p-2.5 rounded-lg text-xs font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30";
+      pushStatusMsg.textContent = "🔒 Plan locked as new baseline & synced to cloud!";
+      pushStatusMsg.classList.remove("hidden");
+    });
 
     const savedAiModel = localStorage.getItem("mtb_ai_model");
     if (savedAiModel && [...aiModelSelect.options].some(o => o.value === savedAiModel)) {
@@ -1618,15 +1654,8 @@
 
     document.getElementById("syncZwiftBtn").addEventListener("click", () => {
       const current = scheduleData[currentWeek] || [];
-      const changes = getPlanChangesList();
       fallbackSummaryText = `🔄 Week ${currentWeek} Schedule:\n` + current.map(i => `- ${i.day} (${i.iso}): ${i.title} [${i.duration}]`).join("\n");
-
-      aiChangesPreview.innerHTML = changes.length
-        ? `<div class="flex items-center justify-between"><span class="font-semibold text-slate-200">Changes You Made (${changes.length})</span><span class="text-[10px] font-mono text-blue-400">Will be evaluated &amp; synced</span></div>` +
-          `<div class="space-y-1 max-h-28 overflow-y-auto">` +
-          changes.map(c => `<div class="flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-[11px]"><span class="font-mono text-slate-400 shrink-0">${c.day} ${c.date}</span><span class="truncate text-slate-300"><span class="line-through text-slate-500">${c.fromTitle}</span> → <strong class="text-emerald-400">${c.toTitle}</strong></span></div>`).join("") +
-          `</div>`
-        : `<div class="text-slate-400">No manual swaps from the default plan yet — evaluating Week ${currentWeek} &amp; current vitals.</div>`;
+      renderChangesPreview();
 
       resyncModal.classList.remove("hidden");
       aiLoading.classList.add("hidden");
@@ -1745,11 +1774,12 @@ Only include adjustments for cycling days that need tweaking or syncing to Zwift
           body: JSON.stringify(eventsPayload)
         });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        saveSchedule();
+        lockBaselineSchedule();
+        renderChangesPreview();
         renderBoard();
         if (activeView === "month") renderMonthView();
         pushStatusMsg.className = "p-2.5 rounded-lg text-xs font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30";
-        pushStatusMsg.textContent = `✅ Pushed ${eventsPayload.length} workout(s) to Intervals.icu -> Zwift & Garmin Fenix 8 Pro!`;
+        pushStatusMsg.textContent = `✅ Pushed ${eventsPayload.length} workout(s) to Intervals.icu & locked baseline!`;
         pushStatusMsg.classList.remove("hidden");
       } catch (err) {
         pushStatusMsg.className = "p-2.5 rounded-lg text-xs font-mono bg-red-500/15 text-red-400 border border-red-500/30";

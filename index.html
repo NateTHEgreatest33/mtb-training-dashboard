@@ -770,12 +770,24 @@
         const body = { message: "sync: update encrypted training schedule", content: contentB64 };
         if (sha) body.sha = sha;
         const putResp = await fetch(apiUrl, { method: "PUT", headers: ghHeaders, body: JSON.stringify(body) });
+        if (putResp.status === 409) {
+          const retryMeta = await (await fetch(`${apiUrl}?t=${Date.now()}`, { headers: ghHeaders })).json();
+          if (retryMeta?.sha) body.sha = retryMeta.sha;
+          const retryPut = await fetch(apiUrl, { method: "PUT", headers: ghHeaders, body: JSON.stringify(body) });
+          if (retryPut.ok) {
+            const lbl = document.getElementById("lastUpdatedLabel");
+            if (lbl) lbl.textContent = `☁️ Cloud Schedule Synced (${new Date(updatedAt).toLocaleTimeString()})`;
+          }
+          return retryPut.ok;
+        }
         if (putResp.ok) {
           const lbl = document.getElementById("lastUpdatedLabel");
           if (lbl) lbl.textContent = `☁️ Cloud Schedule Synced (${new Date(updatedAt).toLocaleTimeString()})`;
         }
+        return putResp.ok;
       } catch (err) {
         console.warn("Cloud schedule push failed:", err);
+        return false;
       }
     }
 
@@ -796,14 +808,17 @@
         const cloudTs = Date.parse(cloud.updated_at || encJson.updated_at || 0) || 0;
         const localTs = Date.parse(localStorage.getItem("athlete_training_updated_at") || 0) || 0;
 
-        if (cloud?.schedule && cloudTs > localTs) {
-          scheduleData = { ...DEFAULT_WEEKS, ...cloud.schedule };
+        const needsBaselineInit = Boolean(cloud?.baseline && !localStorage.getItem("athlete_training_baseline"));
+        if (cloud?.schedule && (cloudTs > localTs || needsBaselineInit)) {
+          if (cloudTs > localTs) {
+            scheduleData = { ...DEFAULT_WEEKS, ...cloud.schedule };
+            localStorage.setItem("athlete_training_schedule", JSON.stringify(scheduleData));
+            localStorage.setItem("athlete_training_updated_at", cloud.updated_at || encJson.updated_at);
+          }
           if (cloud.baseline) {
             baselineSchedule = { ...DEFAULT_WEEKS, ...cloud.baseline };
             localStorage.setItem("athlete_training_baseline", JSON.stringify(baselineSchedule));
           }
-          localStorage.setItem("athlete_training_schedule", JSON.stringify(scheduleData));
-          localStorage.setItem("athlete_training_updated_at", cloud.updated_at || encJson.updated_at);
           renderBoard();
           if (activeView === "month") renderMonthView();
           calculateTotals();
@@ -1661,13 +1676,19 @@
       }
     }
 
-    function lockBaselineSchedule() {
+    async function lockBaselineSchedule() {
+      clearTimeout(cloudPushTimer);
+      const ts = new Date().toISOString();
       baselineSchedule = JSON.parse(JSON.stringify(scheduleData));
       localStorage.setItem("athlete_training_baseline", JSON.stringify(baselineSchedule));
-      saveSchedule();
+      localStorage.setItem("athlete_training_schedule", JSON.stringify(scheduleData));
+      localStorage.setItem("athlete_training_updated_at", ts);
+      calculateTotals();
+      checkGuardrails();
       renderBoard();
       renderMonthView();
       updatePendingIndicator();
+      return await pushCloudSchedule();
     }
 
     function getPlanChangesList() {
@@ -1695,11 +1716,18 @@
         : `<div class="text-slate-400">No unlocked changes — evaluating current Week ${currentWeek} &amp; vitals.</div>`;
     }
 
-    lockBaselineBtn.addEventListener("click", () => {
-      lockBaselineSchedule();
+    lockBaselineBtn.addEventListener("click", async () => {
+      lockBaselineBtn.disabled = true;
+      lockBaselineBtn.textContent = "⏳ Locking...";
+      const ok = await lockBaselineSchedule();
+      lockBaselineBtn.disabled = false;
       renderChangesPreview();
-      pushStatusMsg.className = "p-2.5 rounded-lg text-xs font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30";
-      pushStatusMsg.textContent = "🔒 Plan locked as new baseline & synced to cloud!";
+      pushStatusMsg.className = ok
+        ? "p-2.5 rounded-lg text-xs font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30"
+        : "p-2.5 rounded-lg text-xs font-mono bg-red-500/15 text-red-400 border border-red-500/30";
+      pushStatusMsg.textContent = ok
+        ? "🔒 Plan locked as new baseline & synced to cloud!"
+        : "⚠️ Locked locally, but cloud sync failed — try 🔄 Sync All.";
       pushStatusMsg.classList.remove("hidden");
     });
 
@@ -1871,7 +1899,7 @@ Use "type": "endurance" (Zone 2), "intervals" (Sweet Spot/Tempo/Threshold), or "
           body: JSON.stringify(eventsPayload)
         });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        lockBaselineSchedule();
+        await lockBaselineSchedule();
         renderChangesPreview();
         if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
         const weekNote = updatedWeeks.size ? ` (Weeks: ${[...updatedWeeks].join(", ")})` : "";

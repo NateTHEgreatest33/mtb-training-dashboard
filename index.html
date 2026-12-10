@@ -754,18 +754,19 @@
 
     async function pushCloudSchedule() {
       const ghPat = LIVE_TELEMETRY?.keys?.github_pat;
-      if (!ghPat || !CURRENT_PASSWORD) return;
+      if (!ghPat || !CURRENT_PASSWORD) return false;
       const updatedAt = localStorage.getItem("athlete_training_updated_at") || new Date().toISOString();
+      const baselineTs = localStorage.getItem("athlete_training_baseline_ts") || "";
       const apiUrl = "https://api.github.com/repos/NateTHEgreatest33/mtb-training-dashboard/contents/schedule.enc.json";
       const ghHeaders = { "Authorization": `Bearer ${ghPat}`, "Accept": "application/vnd.github+json", "Content-Type": "application/json" };
       try {
         let sha = null;
-        const getResp = await fetch(`${apiUrl}?t=${Date.now()}`, { headers: ghHeaders });
+        const getResp = await fetch(`${apiUrl}?t=${Date.now()}`, { headers: ghHeaders, cache: "no-store" });
         if (getResp.ok) {
           const meta = await getResp.json();
           sha = meta.sha;
         }
-        const encObj = await encryptPayload({ schedule: scheduleData, baseline: baselineSchedule, updated_at: updatedAt }, CURRENT_PASSWORD);
+        const encObj = await encryptPayload({ schedule: scheduleData, baseline: baselineSchedule, baseline_ts: baselineTs, updated_at: updatedAt }, CURRENT_PASSWORD);
         const contentB64 = bytesToB64(new TextEncoder().encode(JSON.stringify(encObj, null, 2)));
         const body = { message: "sync: update encrypted training schedule", content: contentB64 };
         if (sha) body.sha = sha;
@@ -796,7 +797,7 @@
       if (!ghPat || !CURRENT_PASSWORD) return;
       const apiUrl = `https://api.github.com/repos/NateTHEgreatest33/mtb-training-dashboard/contents/schedule.enc.json?t=${Date.now()}`;
       try {
-        const resp = await fetch(apiUrl, { headers: { "Authorization": `Bearer ${ghPat}`, "Accept": "application/vnd.github+json" } });
+        const resp = await fetch(apiUrl, { headers: { "Authorization": `Bearer ${ghPat}`, "Accept": "application/vnd.github+json" }, cache: "no-store" });
         if (resp.status === 404) {
           await pushCloudSchedule();
           return;
@@ -807,17 +808,22 @@
         const cloud = await decryptPayload(encJson, CURRENT_PASSWORD);
         const cloudTs = Date.parse(cloud.updated_at || encJson.updated_at || 0) || 0;
         const localTs = Date.parse(localStorage.getItem("athlete_training_updated_at") || 0) || 0;
+        const cloudBaseTs = Date.parse(cloud.baseline_ts || cloud.updated_at || 0) || 0;
+        const localBaseTs = Date.parse(localStorage.getItem("athlete_training_baseline_ts") || 0) || 0;
 
-        const needsBaselineInit = Boolean(cloud?.baseline && !localStorage.getItem("athlete_training_baseline"));
-        if (cloud?.schedule && (cloudTs > localTs || needsBaselineInit)) {
-          if (cloudTs > localTs) {
+        const shouldPullBaseline = Boolean(cloud?.baseline && (cloudBaseTs > localBaseTs || !localStorage.getItem("athlete_training_baseline")));
+        const shouldPullSchedule = Boolean(cloud?.schedule && cloudTs > localTs);
+
+        if (shouldPullSchedule || shouldPullBaseline) {
+          if (shouldPullSchedule) {
             scheduleData = { ...DEFAULT_WEEKS, ...cloud.schedule };
             localStorage.setItem("athlete_training_schedule", JSON.stringify(scheduleData));
             localStorage.setItem("athlete_training_updated_at", cloud.updated_at || encJson.updated_at);
           }
-          if (cloud.baseline) {
+          if (shouldPullBaseline) {
             baselineSchedule = { ...DEFAULT_WEEKS, ...cloud.baseline };
             localStorage.setItem("athlete_training_baseline", JSON.stringify(baselineSchedule));
+            localStorage.setItem("athlete_training_baseline_ts", cloud.baseline_ts || cloud.updated_at || new Date().toISOString());
           }
           renderBoard();
           if (activeView === "month") renderMonthView();
@@ -826,8 +832,8 @@
           updatePendingIndicator();
           if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
           const lbl = document.getElementById("lastUpdatedLabel");
-          if (lbl) lbl.textContent = `☁️ Pulled Cloud Schedule (${new Date(cloudTs).toLocaleTimeString()})`;
-        } else if (localTs > cloudTs) {
+          if (lbl) lbl.textContent = `☁️ Synced from Cloud (${new Date(cloudTs || cloudBaseTs).toLocaleTimeString()})`;
+        } else if (localTs > cloudTs || localBaseTs > cloudBaseTs) {
           await pushCloudSchedule();
         }
       } catch (err) {
@@ -844,6 +850,16 @@
       updatePendingIndicator();
       clearTimeout(cloudPushTimer);
       cloudPushTimer = setTimeout(() => pushCloudSchedule(), 1200);
+    }
+
+    function estimateBurn(item) {
+      if (!item || item.type === "rest" || item.type === "gym") return item?.burn || "0 kcal";
+      if (item.burn && item.burn !== "0 kcal") return item.burn;
+      const mins = parseInt(item.duration) || 0;
+      if (mins <= 0) return "0 kcal";
+      const wattsMatch = String(item.pwr || "").match(/(\d+)\s*W/i);
+      const watts = wattsMatch ? parseInt(wattsMatch[1], 10) : (item.type === "intervals" ? 215 : 170);
+      return `${Math.round((watts * mins * 60 / 1000) * 1.04).toLocaleString()} kcal`;
     }
 
     function estimateTss(item) {
@@ -1366,13 +1382,14 @@
     }
 
     function openInspector(item) {
+      const isRide = item.type !== "rest" && item.type !== "gym";
       document.getElementById("modalTitle").textContent = item.title;
       document.getElementById("modalSubtitle").textContent = item.desc;
       document.getElementById("modalDuration").textContent = item.duration;
       document.getElementById("modalPower").textContent = item.pwr !== "N/A" ? item.pwr : "Strength";
-      document.getElementById("modalCadence").textContent = item.cad !== "N/A" ? item.cad : "Controlled";
-      document.getElementById("modalBurn").textContent = item.burn;
-      document.getElementById("modalFileName").textContent = item.file || "No .zwo needed";
+      document.getElementById("modalCadence").textContent = item.cad === "N/A" ? "Controlled" : (isRide && (!item.cad || item.cad === "0 rpm")) ? "85 rpm" : item.cad;
+      document.getElementById("modalBurn").textContent = estimateBurn(item);
+      document.getElementById("modalFileName").textContent = item.file || (item.zwo_xml ? `adapted_${item.iso}.zwo` : "No .zwo needed");
 
       const config = TYPE_COLORS[item.type] || TYPE_COLORS.endurance;
       const badge = document.getElementById("modalTypeBadge");
@@ -1681,6 +1698,7 @@
       const ts = new Date().toISOString();
       baselineSchedule = JSON.parse(JSON.stringify(scheduleData));
       localStorage.setItem("athlete_training_baseline", JSON.stringify(baselineSchedule));
+      localStorage.setItem("athlete_training_baseline_ts", ts);
       localStorage.setItem("athlete_training_schedule", JSON.stringify(scheduleData));
       localStorage.setItem("athlete_training_updated_at", ts);
       calculateTotals();
@@ -1873,6 +1891,9 @@ Use "type": "endurance" (Zone 2), "intervals" (Sweet Spot/Tempo/Threshold), or "
             match.title = adj.title;
             match.duration = adj.duration;
             match.pwr = adj.pwr;
+            match.cad = adj.cad || (match.cad === "0 rpm" || match.cad === "N/A" ? "85 rpm" : match.cad);
+            match.burn = adj.burn || estimateBurn({ ...match, burn: "0 kcal" });
+            match.file = adj.file || `adapted_${adj.iso}.zwo`;
             match.desc = adj.reason || match.desc;
             match.zwo_xml = adj.zwo_xml;
             match.profileType = inferredType === "intervals" ? "sweetspot" : inferredType === "long" ? "long" : "zone2";

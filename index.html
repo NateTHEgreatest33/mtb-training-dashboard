@@ -117,6 +117,7 @@
           <button id="prevMonthBtn" class="px-2 py-1 rounded bg-slate-950 border border-slate-800 text-xs hover:bg-slate-800 cursor-pointer">◀</button>
           <span id="monthLabel" class="text-xs font-bold text-white min-w-[110px] text-center">December 2026</span>
           <button id="nextMonthBtn" class="px-2 py-1 rounded bg-slate-950 border border-slate-800 text-xs hover:bg-slate-800 cursor-pointer">▶</button>
+          <button id="todayMonthBtn" class="px-2 py-1 rounded bg-slate-950 border border-slate-800 text-[11px] text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer">Today</button>
         </div>
       </div>
       
@@ -702,9 +703,10 @@
     }
     const savedWeeks = JSON.parse(localStorage.getItem("athlete_training_schedule") || "{}");
     const savedBaseline = JSON.parse(localStorage.getItem("athlete_training_baseline") || "{}");
+    const savedViewState = JSON.parse(localStorage.getItem("mtb_dash_view_state") || "{}");
     let scheduleData = { ...DEFAULT_WEEKS, ...savedWeeks };
     let baselineSchedule = { ...DEFAULT_WEEKS, ...savedBaseline };
-    let currentWeek = detectCurrentWeek();
+    let currentWeek = (savedViewState.currentWeek && scheduleData[savedViewState.currentWeek]) ? savedViewState.currentWeek : detectCurrentWeek();
     let draggedItem = null;
     let completedDatesSet = new Set();
 
@@ -738,7 +740,11 @@
       }
 
       document.getElementById("weekSelector").value = currentWeek;
+      if (savedViewState.trailWorkout) document.getElementById("trailWorkoutSelect").value = savedViewState.trailWorkout;
+      if (savedViewState.trailTime) document.getElementById("trailTimeSelect").value = savedViewState.trailTime;
+      if (savedViewState.trailWeather) document.getElementById("trailWeatherSelect").value = savedViewState.trailWeather;
       renderBoard();
+      setView(activeView);
       renderIntervalsChart(history);
       renderConsistencyGrid();
       updatePendingIndicator();
@@ -1380,7 +1386,7 @@
     }
 
     document.getElementById("closeModalBtn").addEventListener("click", () => document.getElementById("workoutModal").classList.add("hidden"));
-    document.getElementById("weekSelector").addEventListener("change", e => { currentWeek = e.target.value; renderBoard(); });
+    document.getElementById("weekSelector").addEventListener("change", e => { currentWeek = e.target.value; saveViewState(); renderBoard(); });
     document.getElementById("resetWeekBtn").addEventListener("click", () => {
       if (activeView === "month") {
         const prefix = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-`;
@@ -1402,9 +1408,21 @@
     });
 
     // --- Week / Month / Trails View Toggle ---
-    let activeView = "week";
-    let viewYear = now.getFullYear();
-    let viewMonth = now.getMonth();
+    let activeView = ["week", "month", "trails"].includes(savedViewState.activeView) ? savedViewState.activeView : "week";
+    let viewYear = typeof savedViewState.viewYear === "number" ? savedViewState.viewYear : now.getFullYear();
+    let viewMonth = typeof savedViewState.viewMonth === "number" ? savedViewState.viewMonth : now.getMonth();
+
+    function saveViewState() {
+      localStorage.setItem("mtb_dash_view_state", JSON.stringify({
+        activeView,
+        currentWeek,
+        viewYear,
+        viewMonth,
+        trailWorkout: document.getElementById("trailWorkoutSelect")?.value,
+        trailTime: document.getElementById("trailTimeSelect")?.value,
+        trailWeather: document.getElementById("trailWeatherSelect")?.value
+      }));
+    }
 
     const viewWeekBtn = document.getElementById("viewWeekBtn");
     const viewMonthBtn = document.getElementById("viewMonthBtn");
@@ -1432,13 +1450,15 @@
 
       if (mode === "month") renderMonthView();
       if (mode === "trails") renderTrailsView();
+      saveViewState();
     }
 
     viewWeekBtn.addEventListener("click", () => setView("week"));
     viewMonthBtn.addEventListener("click", () => setView("month"));
     viewTrailsBtn.addEventListener("click", () => setView("trails"));
-    document.getElementById("prevMonthBtn").addEventListener("click", () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } renderMonthView(); });
-    document.getElementById("nextMonthBtn").addEventListener("click", () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } renderMonthView(); });
+    document.getElementById("prevMonthBtn").addEventListener("click", () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } saveViewState(); renderMonthView(); });
+    document.getElementById("nextMonthBtn").addEventListener("click", () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } saveViewState(); renderMonthView(); });
+    document.getElementById("todayMonthBtn").addEventListener("click", () => { viewYear = now.getFullYear(); viewMonth = now.getMonth(); saveViewState(); renderMonthView(); });
 
     // --- Garmin-Calibrated Trail & Loop Permutations ---
     const TRAILS_DB = [
@@ -1518,9 +1538,9 @@
       `).join("");
     }
 
-    document.getElementById("trailWorkoutSelect").addEventListener("change", renderTrailsView);
-    document.getElementById("trailTimeSelect").addEventListener("change", renderTrailsView);
-    document.getElementById("trailWeatherSelect").addEventListener("change", renderTrailsView);
+    document.getElementById("trailWorkoutSelect").addEventListener("change", () => { saveViewState(); renderTrailsView(); });
+    document.getElementById("trailTimeSelect").addEventListener("change", () => { saveViewState(); renderTrailsView(); });
+    document.getElementById("trailWeatherSelect").addEventListener("change", () => { saveViewState(); renderTrailsView(); });
 
     function renderMonthView() {
       const FULL_MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];

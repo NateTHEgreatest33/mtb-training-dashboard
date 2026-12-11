@@ -955,10 +955,21 @@
       const h4 = compact ? "h-3" : "h-6";
 
       if (item.type === "intervals") {
-        const isSurge = item.title.toLowerCase().includes("surge");
-        return isSurge
-          ? `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div><div class="w-1/4 ${h2} bg-green-500 rounded-sm"></div><div class="w-1/12 ${h4} bg-red-500 rounded-sm"></div><div class="w-1/4 ${h2} bg-green-500 rounded-sm"></div><div class="w-1/12 ${h4} bg-red-500 rounded-sm"></div><div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div></div>`
-          : `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div><div class="w-1/4 ${h3} bg-green-500 rounded-sm"></div><div class="w-1/12 ${h1} bg-slate-400/70 rounded-sm"></div><div class="w-1/4 ${h3} bg-yellow-500 rounded-sm"></div><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div></div>`;
+        const tl = (item.title || "").toLowerCase();
+        if (tl.includes("surge")) {
+          return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div><div class="w-1/4 ${h2} bg-green-500 rounded-sm"></div><div class="w-1/12 ${h4} bg-red-500 rounded-sm"></div><div class="w-1/4 ${h2} bg-green-500 rounded-sm"></div><div class="w-1/12 ${h4} bg-red-500 rounded-sm"></div><div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div></div>`;
+        }
+        if (tl.includes("opener")) {
+          return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="flex-1 ${h1} bg-slate-400 rounded-sm"></div><div class="w-3 ${h3} bg-yellow-500 rounded-sm"></div><div class="w-2 ${h1} bg-slate-400/70 rounded-sm"></div><div class="w-3 ${h3} bg-yellow-500 rounded-sm"></div><div class="w-2 ${h1} bg-slate-400/70 rounded-sm"></div><div class="w-3 ${h3} bg-yellow-500 rounded-sm"></div><div class="flex-[2] ${h1} bg-slate-400 rounded-sm"></div></div>`;
+        }
+        const repMatch = tl.match(/(\d+)\s*x\s*\d+\s*m/);
+        const count = repMatch ? Math.min(4, Math.max(2, parseInt(repMatch[1], 10))) : 2;
+        if (count >= 3) {
+          const barCol = tl.includes("threshold") || tl.includes("over-under") ? "bg-red-500" : tl.includes("torque") ? "bg-orange-500" : "bg-yellow-500";
+          const bars = Array.from({ length: count }, () => `<div class="flex-1 ${h3} ${barCol} rounded-sm"></div>`).join(`<div class="w-1.5 ${h1} bg-slate-400/70 rounded-sm"></div>`);
+          return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div>${bars}<div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div></div>`;
+        }
+        return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div><div class="w-1/4 ${h3} bg-green-500 rounded-sm"></div><div class="w-1/12 ${h1} bg-slate-400/70 rounded-sm"></div><div class="w-1/4 ${h3} bg-yellow-500 rounded-sm"></div><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div></div>`;
       }
       if (item.type === "endurance" || item.type === "long") {
         return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div><div class="w-3/5 ${h2} bg-blue-500 rounded-sm"></div><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div></div>`;

@@ -549,7 +549,7 @@
       ],
       "4": [
         { id: "w4-mon", day: "Mon", date: "Dec 14", iso: "2026-12-14", type: "gym", title: "Lift A (Deload)", duration: "35 min", pwr: "N/A", cad: "N/A", burn: "230 kcal", desc: "Deload: 2 sets instead of 3, weights at RPE 6.5." },
-        { id: "w4-tue", day: "Tue", date: "Dec 15", iso: "2026-12-15", type: "intervals", title: "Zwift Openers", duration: "45 min", pwr: "240W (89%)", cad: "90 rpm", burn: "460 kcal", desc: "3x 3m @ Sweet Spot (240W).", file: "Phase1_SweetSpot_2x15m.zwo", profileType: "sweetspot" },
+        { id: "w4-tue", day: "Tue", date: "Dec 15", iso: "2026-12-15", type: "intervals", title: "Zwift Openers", duration: "45 min", pwr: "240W (89%)", cad: "90 rpm", burn: "460 kcal", desc: "3x 3m @ Sweet Spot (240W).", file: "Zwift_Openers_3x3m.zwo", profileType: "sweetspot" },
         { id: "w4-wed", day: "Wed", date: "Dec 16", iso: "2026-12-16", type: "endurance", title: "Easy Z1/Z2 Spin", duration: "45 min", pwr: "150W (60%)", cad: "85 rpm", burn: "400 kcal", desc: "Low-stress aerobic flush before KC trip.", file: "Phase1_Aerobic_Cadence_Pyramid.zwo", profileType: "zone2" },
         { id: "w4-thu", day: "Thu", date: "Dec 17", iso: "2026-12-17", type: "rest", title: "KC Trip / Bike Off", duration: "0 min", pwr: "0W", cad: "0 rpm", burn: "0 kcal", desc: "Travel to Kansas City (Dec 17–23)." },
         { id: "w4-fri", day: "Fri", date: "Dec 18", iso: "2026-12-18", type: "gym", title: "Lift B (Deload)", duration: "30 min", pwr: "N/A", cad: "N/A", burn: "200 kcal", desc: "Express 2-set maintenance." },
@@ -1403,7 +1403,7 @@
       document.getElementById("modalPower").textContent = item.pwr !== "N/A" ? item.pwr : "Strength";
       document.getElementById("modalCadence").textContent = item.cad === "N/A" ? "Controlled" : (isRide && (!item.cad || item.cad === "0 rpm")) ? "85 rpm" : item.cad;
       document.getElementById("modalBurn").textContent = estimateBurn(item);
-      document.getElementById("modalFileName").textContent = item.file || (item.zwo_xml ? `adapted_${item.iso}.zwo` : "No .zwo needed");
+      document.getElementById("modalFileName").textContent = item.file || (item.zwo_xml ? `adapted_${item.iso}.zwo` : isRide ? `${item.title.replace(/[^a-z0-9]+/gi, "_")}.zwo` : "No .zwo needed");
 
       const config = TYPE_COLORS[item.type] || TYPE_COLORS.endurance;
       const badge = document.getElementById("modalTypeBadge");
@@ -1415,10 +1415,31 @@
         const titleLower = item.title.toLowerCase();
         if (titleLower.includes("surge")) {
           svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36"><polygon points="0,130 0,90 60,65 60,130" fill="#94a3b8" fill-opacity="0.7"/><rect x="60" y="45" width="90" height="85" fill="#22c55e" fill-opacity="0.85"/><rect x="150" y="15" width="18" height="115" fill="#ef4444" fill-opacity="0.9"/><rect x="168" y="85" width="42" height="45" fill="#94a3b8" fill-opacity="0.6"/><rect x="210" y="45" width="90" height="85" fill="#22c55e" fill-opacity="0.85"/><rect x="300" y="15" width="18" height="115" fill="#ef4444" fill-opacity="0.9"/><rect x="318" y="85" width="42" height="45" fill="#94a3b8" fill-opacity="0.6"/><rect x="360" y="45" width="90" height="85" fill="#22c55e" fill-opacity="0.85"/><rect x="450" y="15" width="18" height="115" fill="#ef4444" fill-opacity="0.9"/><polygon points="468,130 468,70 600,95 600,130" fill="#94a3b8" fill-opacity="0.7"/><text x="105" y="90" fill="#ffffff" font-size="10" font-weight="bold" text-anchor="middle">10m Z3</text><text x="159" y="12" fill="#ef4444" font-size="9" font-weight="bold" text-anchor="middle">30s</text><text x="255" y="90" fill="#ffffff" font-size="10" font-weight="bold" text-anchor="middle">10m Z3</text><text x="309" y="12" fill="#ef4444" font-size="9" font-weight="bold" text-anchor="middle">30s</text><text x="405" y="90" fill="#ffffff" font-size="10" font-weight="bold" text-anchor="middle">10m Z3</text><text x="459" y="12" fill="#ef4444" font-size="9" font-weight="bold" text-anchor="middle">30s</text></svg>`;
+        } else if (titleLower.includes("opener")) {
+          svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36"><polygon points="0,130 0,90 80,65 80,130" fill="#94a3b8" fill-opacity="0.7"/><rect x="80" y="32" width="75" height="98" fill="#eab308" fill-opacity="0.88"/><rect x="155" y="85" width="45" height="45" fill="#94a3b8" fill-opacity="0.6"/><rect x="200" y="32" width="75" height="98" fill="#eab308" fill-opacity="0.88"/><rect x="275" y="85" width="45" height="45" fill="#94a3b8" fill-opacity="0.6"/><rect x="320" y="32" width="75" height="98" fill="#eab308" fill-opacity="0.88"/><polygon points="395,130 395,72 600,98 600,130" fill="#94a3b8" fill-opacity="0.7"/><text x="117" y="80" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">3m @ 90%</text><text x="177" y="110" fill="#ffffff" font-size="9" text-anchor="middle">3m Z1</text><text x="237" y="80" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">3m @ 90%</text><text x="297" y="110" fill="#ffffff" font-size="9" text-anchor="middle">3m Z1</text><text x="357" y="80" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">3m @ 90%</text></svg>`;
+        } else if (titleLower.includes("combo") || titleLower.includes("tempo / ss")) {
+          svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36"><polygon points="0,130 0,90 80,60 80,130" fill="#94a3b8" fill-opacity="0.7"/><rect x="80" y="40" width="180" height="90" fill="#22c55e" fill-opacity="0.85"/><rect x="260" y="85" width="60" height="45" fill="#94a3b8" fill-opacity="0.6"/><rect x="320" y="28" width="180" height="102" fill="#eab308" fill-opacity="0.88"/><polygon points="500,130 500,70 600,95 600,130" fill="#94a3b8" fill-opacity="0.7"/><text x="170" y="86" fill="#ffffff" font-size="12" font-weight="bold" text-anchor="middle">20m @ 84% (Z3)</text><text x="290" y="110" fill="#ffffff" font-size="9" text-anchor="middle">5m Z1</text><text x="410" y="80" fill="#000000" font-size="12" font-weight="bold" text-anchor="middle">20m @ 89% (SS)</text></svg>`;
         } else {
-          const m = item.title.match(/2x(\d+)m/);
-          const mins = m ? m[1] : "15";
-          svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36"><polygon points="0,130 0,90 80,60 80,130" fill="#94a3b8" fill-opacity="0.7"/><rect x="80" y="32" width="180" height="98" fill="#22c55e" fill-opacity="0.85"/><rect x="260" y="85" width="60" height="45" fill="#94a3b8" fill-opacity="0.6"/><rect x="320" y="25" width="180" height="105" fill="#eab308" fill-opacity="0.85"/><polygon points="500,130 500,70 600,95 600,130" fill="#94a3b8" fill-opacity="0.7"/><text x="170" y="80" fill="#ffffff" font-size="12" font-weight="bold" text-anchor="middle">${mins}m @ 88% (Z3)</text><text x="290" y="110" fill="#ffffff" font-size="9" text-anchor="middle">5m Z1</text><text x="410" y="75" fill="#000000" font-size="12" font-weight="bold" text-anchor="middle">${mins}m @ 90% (Z4)</text></svg>`;
+          const repMatch = item.title.match(/(\d+)\s*x\s*(\d+)\s*m/i);
+          const count = repMatch ? Math.min(4, Math.max(2, parseInt(repMatch[1], 10))) : 2;
+          const mins = repMatch ? repMatch[2] : "15";
+          const isThresh = titleLower.includes("threshold") || titleLower.includes("over-under");
+          const isTorque = titleLower.includes("torque");
+          const pwrLbl = isThresh ? "100% (Z4)" : isTorque ? "86% @ 60rpm" : "90% (SS)";
+          const fillCol = isThresh ? "#ef4444" : isTorque ? "#f97316" : "#eab308";
+          const txtCol = isThresh ? "#ffffff" : "#000000";
+          const totalW = 420, gapW = 24, blockW = Math.floor((totalW - gapW * (count - 1)) / count);
+          let rects = `<polygon points="0,130 0,90 80,60 80,130" fill="#94a3b8" fill-opacity="0.7"/>`;
+          for (let i = 0; i < count; i++) {
+            const x = 80 + i * (blockW + gapW);
+            rects += `<rect x="${x}" y="28" width="${blockW}" height="102" fill="${fillCol}" fill-opacity="0.88"/>`;
+            rects += `<text x="${x + blockW / 2}" y="80" fill="${txtCol}" font-size="${count >= 4 ? 10 : 11}" font-weight="bold" text-anchor="middle">${mins}m @ ${pwrLbl}</text>`;
+            if (i < count - 1) {
+              rects += `<rect x="${x + blockW}" y="85" width="${gapW}" height="45" fill="#94a3b8" fill-opacity="0.6"/>`;
+            }
+          }
+          rects += `<polygon points="500,130 500,70 600,95 600,130" fill="#94a3b8" fill-opacity="0.7"/>`;
+          svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36">${rects}</svg>`;
         }
       } else if (item.profileType === "zone2") {
         svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36"><polygon points="0,130 0,90 70,65 70,130" fill="#94a3b8" fill-opacity="0.7"/><rect x="70" y="60" width="140" height="70" fill="#3b82f6" fill-opacity="0.85"/><rect x="210" y="45" width="30" height="85" fill="#22c55e" fill-opacity="0.9"/><rect x="240" y="60" width="140" height="70" fill="#3b82f6" fill-opacity="0.85"/><rect x="380" y="45" width="30" height="85" fill="#22c55e" fill-opacity="0.9"/><rect x="410" y="60" width="130" height="70" fill="#3b82f6" fill-opacity="0.85"/><polygon points="540,130 540,70 600,95 600,130" fill="#94a3b8" fill-opacity="0.7"/><text x="140" y="98" fill="#ffffff" font-size="11" font-weight="bold" text-anchor="middle">Zone 2</text><text x="310" y="98" fill="#ffffff" font-size="11" font-weight="bold" text-anchor="middle">Zone 2</text><text x="475" y="98" fill="#ffffff" font-size="11" font-weight="bold" text-anchor="middle">Zone 2</text></svg>`;

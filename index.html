@@ -947,41 +947,81 @@
       }
     }
 
+    function getWorkoutBarsSpec(item) {
+      if (!item || item.type === "rest") return { kind: "rest" };
+      if (item.type === "gym") return { kind: "gym" };
+      if (item.type === "endurance" || item.type === "long") {
+        return { kind: "steady", tw: "bg-blue-500", hex: "#3b82f6", label: `${item.duration} Steady Zone 2 (${item.pwr}) • Blue Z2 Base` };
+      }
+
+      const tl = (item.title || "").toLowerCase();
+      if (tl.includes("surge")) {
+        return {
+          kind: "surge",
+          blocks: [
+            { label: "10m Z3", tw: "bg-green-500", hex: "#22c55e", textHex: "#ffffff", spikeTw: "bg-red-500", spikeHex: "#ef4444", spikeLabel: "30s" },
+            { label: "10m Z3", tw: "bg-green-500", hex: "#22c55e", textHex: "#ffffff", spikeTw: "bg-red-500", spikeHex: "#ef4444", spikeLabel: "30s" },
+            { label: "10m Z3", tw: "bg-green-500", hex: "#22c55e", textHex: "#ffffff", spikeTw: "bg-red-500", spikeHex: "#ef4444", spikeLabel: "30s" }
+          ]
+        };
+      }
+      if (tl.includes("opener")) {
+        return {
+          kind: "blocks", gapLabel: "3m Z1",
+          blocks: Array.from({ length: 3 }, () => ({ label: "3m @ 90%", tw: "bg-yellow-500", hex: "#eab308", textHex: "#000000" }))
+        };
+      }
+      if (tl.includes("combo") || tl.includes("tempo / ss")) {
+        return {
+          kind: "blocks", gapLabel: "5m Z1",
+          blocks: [
+            { label: "20m @ 84% (Z3)", tw: "bg-green-500", hex: "#22c55e", textHex: "#ffffff" },
+            { label: "20m @ 89% (SS)", tw: "bg-yellow-500", hex: "#eab308", textHex: "#000000" }
+          ]
+        };
+      }
+      const repMatch = tl.match(/(\d+)\s*x\s*(\d+)\s*m/);
+      const count = repMatch ? Math.min(4, Math.max(2, parseInt(repMatch[1], 10))) : 2;
+      const mins = repMatch ? repMatch[2] : "15";
+      const isThresh = tl.includes("threshold") || tl.includes("over-under");
+      const isTorque = tl.includes("torque");
+      const tw = isThresh ? "bg-red-500" : isTorque ? "bg-orange-500" : "bg-yellow-500";
+      const hex = isThresh ? "#ef4444" : isTorque ? "#f97316" : "#eab308";
+      const textHex = isThresh ? "#ffffff" : "#000000";
+      const pwrLbl = tl.includes("over-under") ? "O/U 95–105%" : isThresh ? "100% (Z4)" : isTorque ? "86% @ 60rpm" : "90% (SS)";
+      return {
+        kind: "blocks", gapLabel: "5m Z1",
+        blocks: Array.from({ length: count }, () => ({ label: `${mins}m @ ${pwrLbl}`, tw, hex, textHex }))
+      };
+    }
+
     function getMiniBarHtml(item, compact = false) {
       const hWrap = compact ? "h-4 mt-1.5 p-0.5 gap-0.5" : "h-7 my-2.5 p-1 gap-1";
       const h1 = compact ? "h-1" : "h-2";
       const h2 = compact ? "h-2" : "h-4";
       const h3 = compact ? "h-2.5" : "h-5";
       const h4 = compact ? "h-3" : "h-6";
+      const spec = getWorkoutBarsSpec(item);
 
-      if (item.type === "intervals") {
-        const tl = (item.title || "").toLowerCase();
-        if (tl.includes("surge")) {
-          return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div><div class="w-1/4 ${h2} bg-green-500 rounded-sm"></div><div class="w-1/12 ${h4} bg-red-500 rounded-sm"></div><div class="w-1/4 ${h2} bg-green-500 rounded-sm"></div><div class="w-1/12 ${h4} bg-red-500 rounded-sm"></div><div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div></div>`;
-        }
-        if (tl.includes("opener")) {
-          return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="flex-1 ${h1} bg-slate-400 rounded-sm"></div><div class="w-3 ${h3} bg-yellow-500 rounded-sm"></div><div class="w-2 ${h1} bg-slate-400/70 rounded-sm"></div><div class="w-3 ${h3} bg-yellow-500 rounded-sm"></div><div class="w-2 ${h1} bg-slate-400/70 rounded-sm"></div><div class="w-3 ${h3} bg-yellow-500 rounded-sm"></div><div class="flex-[2] ${h1} bg-slate-400 rounded-sm"></div></div>`;
-        }
-        const repMatch = tl.match(/(\d+)\s*x\s*\d+\s*m/);
-        const count = repMatch ? Math.min(4, Math.max(2, parseInt(repMatch[1], 10))) : 2;
-        if (count >= 3) {
-          const barCol = tl.includes("threshold") || tl.includes("over-under") ? "bg-red-500" : tl.includes("torque") ? "bg-orange-500" : "bg-yellow-500";
-          const bars = Array.from({ length: count }, () => `<div class="flex-1 ${h3} ${barCol} rounded-sm"></div>`).join(`<div class="w-1.5 ${h1} bg-slate-400/70 rounded-sm"></div>`);
-          return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div>${bars}<div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div></div>`;
-        }
-        return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div><div class="w-1/4 ${h3} bg-green-500 rounded-sm"></div><div class="w-1/12 ${h1} bg-slate-400/70 rounded-sm"></div><div class="w-1/4 ${h3} bg-yellow-500 rounded-sm"></div><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div></div>`;
-      }
-      if (item.type === "endurance" || item.type === "long") {
-        return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div><div class="w-3/5 ${h2} bg-blue-500 rounded-sm"></div><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div></div>`;
-      }
-      if (item.type === "gym") {
+      if (spec.kind === "gym") {
         return compact
           ? `<div class="h-4 mt-1.5 bg-amber-500/10 rounded border border-amber-500/20 flex items-center justify-center text-[8px] font-mono text-amber-400 font-bold">🏋️‍♂️ LIFT</div>`
           : `<div class="flex items-center justify-center gap-1.5 h-7 my-2.5 bg-amber-500/5 rounded-md border border-amber-500/20 text-[10px] font-mono text-amber-400 font-bold">🏋️‍♂️ FULL BODY</div>`;
       }
-      return compact
-        ? `<div class="h-4 mt-1.5 bg-slate-800/40 rounded border border-slate-800 flex items-center justify-center text-[8px] font-mono text-slate-400">💤 OFF</div>`
-        : `<div class="flex items-center justify-center h-7 my-2.5 bg-slate-800/40 rounded-md border border-slate-800 text-[10px] font-mono text-slate-400">💤 REST</div>`;
+      if (spec.kind === "rest") {
+        return compact
+          ? `<div class="h-4 mt-1.5 bg-slate-800/40 rounded border border-slate-800 flex items-center justify-center text-[8px] font-mono text-slate-400">💤 OFF</div>`
+          : `<div class="flex items-center justify-center h-7 my-2.5 bg-slate-800/40 rounded-md border border-slate-800 text-[10px] font-mono text-slate-400">💤 REST</div>`;
+      }
+      if (spec.kind === "steady") {
+        return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div><div class="w-3/5 ${h2} ${spec.tw} rounded-sm"></div><div class="w-1/5 ${h1} bg-slate-400 rounded-sm"></div></div>`;
+      }
+      if (spec.kind === "surge") {
+        const segs = spec.blocks.map(b => `<div class="flex-1 ${h2} ${b.tw} rounded-sm"></div><div class="w-1.5 ${h4} ${b.spikeTw} rounded-sm"></div>`).join(`<div class="w-1.5 ${h1} bg-slate-400/70 rounded-sm"></div>`);
+        return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div>${segs}<div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div></div>`;
+      }
+      const bars = spec.blocks.map(b => `<div class="flex-1 ${h3} ${b.tw} rounded-sm"></div>`).join(`<div class="w-1.5 ${h1} bg-slate-400/70 rounded-sm"></div>`);
+      return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div>${bars}<div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div></div>`;
     }
 
     let draggedIso = null;
@@ -1419,8 +1459,12 @@
       document.getElementById("modalPower").textContent = item.pwr !== "N/A" ? item.pwr : "Strength";
       document.getElementById("modalCadence").textContent = item.cad === "N/A" ? "Controlled" : (isRide && (!item.cad || item.cad === "0 rpm")) ? "85 rpm" : item.cad;
       document.getElementById("modalBurn").textContent = estimateBurn(item);
-      const cleanFile = (item.file === "Phase1_SweetSpot_2x15m.zwo" && !item.title.includes("2x15")) ? null : item.file;
-      document.getElementById("modalFileName").textContent = cleanFile || (item.zwo_xml ? `adapted_${item.iso}.zwo` : isRide ? `${item.title.replace(/[^a-z0-9]+/gi, "_")}.zwo` : "No .zwo needed");
+      const isStalePlaceholder =
+        (item.file === "Phase1_SweetSpot_2x15m.zwo" && !item.title.includes("2x15")) ||
+        (item.file === "Phase1_Week2_SweetSpot_2x18m.zwo" && !item.title.includes("2x18")) ||
+        (item.file === "Phase1_Long_Base_2h_SaddleSaver.zwo" && item.duration !== "120 min");
+      const cleanFile = isStalePlaceholder ? null : item.file;
+      document.getElementById("modalFileName").textContent = cleanFile || (item.zwo_xml ? `adapted_${item.iso}.zwo` : isRide ? `${item.title.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "")}.zwo` : "No .zwo needed");
 
       const config = TYPE_COLORS[item.type] || TYPE_COLORS.endurance;
       const badge = document.getElementById("modalTypeBadge");
@@ -1428,40 +1472,26 @@
       badge.textContent = config.label;
 
       const svgBox = document.getElementById("modalSvgContainer");
-      if (item.profileType === "sweetspot") {
-        const titleLower = item.title.toLowerCase();
-        if (titleLower.includes("surge")) {
-          svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36"><polygon points="0,130 0,90 60,65 60,130" fill="#94a3b8" fill-opacity="0.7"/><rect x="60" y="45" width="90" height="85" fill="#22c55e" fill-opacity="0.85"/><rect x="150" y="15" width="18" height="115" fill="#ef4444" fill-opacity="0.9"/><rect x="168" y="85" width="42" height="45" fill="#94a3b8" fill-opacity="0.6"/><rect x="210" y="45" width="90" height="85" fill="#22c55e" fill-opacity="0.85"/><rect x="300" y="15" width="18" height="115" fill="#ef4444" fill-opacity="0.9"/><rect x="318" y="85" width="42" height="45" fill="#94a3b8" fill-opacity="0.6"/><rect x="360" y="45" width="90" height="85" fill="#22c55e" fill-opacity="0.85"/><rect x="450" y="15" width="18" height="115" fill="#ef4444" fill-opacity="0.9"/><polygon points="468,130 468,70 600,95 600,130" fill="#94a3b8" fill-opacity="0.7"/><text x="105" y="90" fill="#ffffff" font-size="10" font-weight="bold" text-anchor="middle">10m Z3</text><text x="159" y="12" fill="#ef4444" font-size="9" font-weight="bold" text-anchor="middle">30s</text><text x="255" y="90" fill="#ffffff" font-size="10" font-weight="bold" text-anchor="middle">10m Z3</text><text x="309" y="12" fill="#ef4444" font-size="9" font-weight="bold" text-anchor="middle">30s</text><text x="405" y="90" fill="#ffffff" font-size="10" font-weight="bold" text-anchor="middle">10m Z3</text><text x="459" y="12" fill="#ef4444" font-size="9" font-weight="bold" text-anchor="middle">30s</text></svg>`;
-        } else if (titleLower.includes("opener")) {
-          svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36"><polygon points="0,130 0,90 80,65 80,130" fill="#94a3b8" fill-opacity="0.7"/><rect x="80" y="32" width="75" height="98" fill="#eab308" fill-opacity="0.88"/><rect x="155" y="85" width="45" height="45" fill="#94a3b8" fill-opacity="0.6"/><rect x="200" y="32" width="75" height="98" fill="#eab308" fill-opacity="0.88"/><rect x="275" y="85" width="45" height="45" fill="#94a3b8" fill-opacity="0.6"/><rect x="320" y="32" width="75" height="98" fill="#eab308" fill-opacity="0.88"/><polygon points="395,130 395,72 600,98 600,130" fill="#94a3b8" fill-opacity="0.7"/><text x="117" y="80" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">3m @ 90%</text><text x="177" y="110" fill="#ffffff" font-size="9" text-anchor="middle">3m Z1</text><text x="237" y="80" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">3m @ 90%</text><text x="297" y="110" fill="#ffffff" font-size="9" text-anchor="middle">3m Z1</text><text x="357" y="80" fill="#000000" font-size="11" font-weight="bold" text-anchor="middle">3m @ 90%</text></svg>`;
-        } else if (titleLower.includes("combo") || titleLower.includes("tempo / ss")) {
-          svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36"><polygon points="0,130 0,90 80,60 80,130" fill="#94a3b8" fill-opacity="0.7"/><rect x="80" y="40" width="180" height="90" fill="#22c55e" fill-opacity="0.85"/><rect x="260" y="85" width="60" height="45" fill="#94a3b8" fill-opacity="0.6"/><rect x="320" y="28" width="180" height="102" fill="#eab308" fill-opacity="0.88"/><polygon points="500,130 500,70 600,95 600,130" fill="#94a3b8" fill-opacity="0.7"/><text x="170" y="86" fill="#ffffff" font-size="12" font-weight="bold" text-anchor="middle">20m @ 84% (Z3)</text><text x="290" y="110" fill="#ffffff" font-size="9" text-anchor="middle">5m Z1</text><text x="410" y="80" fill="#000000" font-size="12" font-weight="bold" text-anchor="middle">20m @ 89% (SS)</text></svg>`;
-        } else {
-          const repMatch = item.title.match(/(\d+)\s*x\s*(\d+)\s*m/i);
-          const count = repMatch ? Math.min(4, Math.max(2, parseInt(repMatch[1], 10))) : 2;
-          const mins = repMatch ? repMatch[2] : "15";
-          const isThresh = titleLower.includes("threshold") || titleLower.includes("over-under");
-          const isTorque = titleLower.includes("torque");
-          const pwrLbl = isThresh ? "100% (Z4)" : isTorque ? "86% @ 60rpm" : "90% (SS)";
-          const fillCol = isThresh ? "#ef4444" : isTorque ? "#f97316" : "#eab308";
-          const txtCol = isThresh ? "#ffffff" : "#000000";
-          const totalW = 420, gapW = 24, blockW = Math.floor((totalW - gapW * (count - 1)) / count);
-          let rects = `<polygon points="0,130 0,90 80,60 80,130" fill="#94a3b8" fill-opacity="0.7"/>`;
-          for (let i = 0; i < count; i++) {
-            const x = 80 + i * (blockW + gapW);
-            rects += `<rect x="${x}" y="28" width="${blockW}" height="102" fill="${fillCol}" fill-opacity="0.88"/>`;
-            rects += `<text x="${x + blockW / 2}" y="80" fill="${txtCol}" font-size="${count >= 4 ? 10 : 11}" font-weight="bold" text-anchor="middle">${mins}m @ ${pwrLbl}</text>`;
-            if (i < count - 1) {
-              rects += `<rect x="${x + blockW}" y="85" width="${gapW}" height="45" fill="#94a3b8" fill-opacity="0.6"/>`;
-            }
+      const spec = getWorkoutBarsSpec(item);
+      if (spec.kind === "surge") {
+        svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36"><polygon points="0,130 0,90 60,65 60,130" fill="#94a3b8" fill-opacity="0.7"/><rect x="60" y="45" width="90" height="85" fill="#22c55e" fill-opacity="0.85"/><rect x="150" y="15" width="18" height="115" fill="#ef4444" fill-opacity="0.9"/><rect x="168" y="85" width="42" height="45" fill="#94a3b8" fill-opacity="0.6"/><rect x="210" y="45" width="90" height="85" fill="#22c55e" fill-opacity="0.85"/><rect x="300" y="15" width="18" height="115" fill="#ef4444" fill-opacity="0.9"/><rect x="318" y="85" width="42" height="45" fill="#94a3b8" fill-opacity="0.6"/><rect x="360" y="45" width="90" height="85" fill="#22c55e" fill-opacity="0.85"/><rect x="450" y="15" width="18" height="115" fill="#ef4444" fill-opacity="0.9"/><polygon points="468,130 468,70 600,95 600,130" fill="#94a3b8" fill-opacity="0.7"/><text x="105" y="90" fill="#ffffff" font-size="10" font-weight="bold" text-anchor="middle">10m Z3</text><text x="159" y="12" fill="#ef4444" font-size="9" font-weight="bold" text-anchor="middle">30s</text><text x="255" y="90" fill="#ffffff" font-size="10" font-weight="bold" text-anchor="middle">10m Z3</text><text x="309" y="12" fill="#ef4444" font-size="9" font-weight="bold" text-anchor="middle">30s</text><text x="405" y="90" fill="#ffffff" font-size="10" font-weight="bold" text-anchor="middle">10m Z3</text><text x="459" y="12" fill="#ef4444" font-size="9" font-weight="bold" text-anchor="middle">30s</text></svg>`;
+      } else if (spec.kind === "blocks") {
+        const count = spec.blocks.length;
+        const totalW = 420, gapW = 24, blockW = Math.floor((totalW - gapW * (count - 1)) / count);
+        let rects = `<polygon points="0,130 0,90 80,60 80,130" fill="#94a3b8" fill-opacity="0.7"/>`;
+        spec.blocks.forEach((b, i) => {
+          const x = 80 + i * (blockW + gapW);
+          rects += `<rect x="${x}" y="28" width="${blockW}" height="102" fill="${b.hex}" fill-opacity="0.88"/>`;
+          rects += `<text x="${x + blockW / 2}" y="80" fill="${b.textHex}" font-size="${count >= 4 ? 10 : 11}" font-weight="bold" text-anchor="middle">${b.label}</text>`;
+          if (i < count - 1) {
+            rects += `<rect x="${x + blockW}" y="85" width="${gapW}" height="45" fill="#94a3b8" fill-opacity="0.6"/>`;
+            rects += `<text x="${x + blockW + gapW / 2}" y="110" fill="#ffffff" font-size="8" text-anchor="middle">${spec.gapLabel}</text>`;
           }
-          rects += `<polygon points="500,130 500,70 600,95 600,130" fill="#94a3b8" fill-opacity="0.7"/>`;
-          svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36">${rects}</svg>`;
-        }
-      } else if (item.profileType === "zone2") {
-        svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36"><polygon points="0,130 0,90 70,65 70,130" fill="#94a3b8" fill-opacity="0.7"/><rect x="70" y="60" width="140" height="70" fill="#3b82f6" fill-opacity="0.85"/><rect x="210" y="45" width="30" height="85" fill="#22c55e" fill-opacity="0.9"/><rect x="240" y="60" width="140" height="70" fill="#3b82f6" fill-opacity="0.85"/><rect x="380" y="45" width="30" height="85" fill="#22c55e" fill-opacity="0.9"/><rect x="410" y="60" width="130" height="70" fill="#3b82f6" fill-opacity="0.85"/><polygon points="540,130 540,70 600,95 600,130" fill="#94a3b8" fill-opacity="0.7"/><text x="140" y="98" fill="#ffffff" font-size="11" font-weight="bold" text-anchor="middle">Zone 2</text><text x="310" y="98" fill="#ffffff" font-size="11" font-weight="bold" text-anchor="middle">Zone 2</text><text x="475" y="98" fill="#ffffff" font-size="11" font-weight="bold" text-anchor="middle">Zone 2</text></svg>`;
-      } else if (item.profileType === "long") {
-        svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36"><polygon points="0,130 0,90 50,65 50,130" fill="#94a3b8" fill-opacity="0.7"/><rect x="50" y="60" width="500" height="70" fill="#3b82f6" fill-opacity="0.85"/><polygon points="550,130 550,75 600,95 600,130" fill="#94a3b8" fill-opacity="0.7"/><text x="300" y="98" fill="#ffffff" font-size="13" font-weight="bold" text-anchor="middle">${item.duration} Steady Zone 2 (${item.pwr}) • Blue Z2 Base</text></svg>`;
+        });
+        rects += `<polygon points="500,130 500,70 600,95 600,130" fill="#94a3b8" fill-opacity="0.7"/>`;
+        svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36">${rects}</svg>`;
+      } else if (spec.kind === "steady") {
+        svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36"><polygon points="0,130 0,90 50,65 50,130" fill="#94a3b8" fill-opacity="0.7"/><rect x="50" y="60" width="500" height="70" fill="#3b82f6" fill-opacity="0.85"/><polygon points="550,130 550,75 600,95 600,130" fill="#94a3b8" fill-opacity="0.7"/><text x="300" y="98" fill="#ffffff" font-size="13" font-weight="bold" text-anchor="middle">${spec.label}</text></svg>`;
       } else {
         svgBox.innerHTML = `<div class="h-28 flex items-center justify-center text-xs text-slate-400 font-mono"><span>Non-Zwift session (Gym resistance training or full rest).</span></div>`;
       }

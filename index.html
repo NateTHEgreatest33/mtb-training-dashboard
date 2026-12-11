@@ -1858,29 +1858,33 @@
       const todayIso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
       const upcomingDays = [];
       Object.values(scheduleData).forEach(w => w.forEach(d => {
-        if (d.iso >= todayIso && upcomingDays.length < 21) upcomingDays.push(d);
+        if (d.iso >= todayIso && upcomingDays.length < 42) upcomingDays.push(d);
       }));
 
       const sysPrompt = `You are an elite MTB/Gravel cycling coach. Athlete: Training for Unbound 100 & Iceman Cometh, indoor FTP ~250W, 2x full-body lifting.
 Today's Date: ${todayIso}
 Today's Garmin Vitals: Sleep ${vitals.sleep_hrs}h (Score ${vitals.sleep_score}), RHR ${vitals.rhr} bpm, HRV ${vitals.hrv_status} (${vitals.hrv_avg}ms).
 Intervals.icu Load: CTL ${intervalsLatest.ctl}, ATL ${intervalsLatest.atl}, Form ${intervalsLatest.tsb}.
-Athlete's Note / Reason for Changes: ${userNote || "None provided — evaluate current schedule and vitals."}
+Athlete's Note / Request: ${userNote || "None provided — evaluate current schedule and vitals."}
 Detected Plan Changes vs Baseline:
 ${changesSummary}
 Current Week ${currentWeek} Schedule:
-${current.map(i => `${i.iso} (${i.day}): ${i.title} | type=${i.type} | duration=${i.duration} | pwr=${i.pwr}`).join("\n")}
-Upcoming 3-Week Window:
-${upcomingDays.map(i => `${i.iso} (${i.day}): ${i.title} | type=${i.type} | duration=${i.duration}`).join("\n")}
+${current.map(i => `${i.iso} (${i.day}): ${i.title} | type=${i.type} | duration=${i.duration} | pwr=${i.pwr}${isIsoLocked(i.iso) ? " [LOCKED]" : ""}`).join("\n")}
+Upcoming 6-Week Window:
+${upcomingDays.map(i => `${i.iso} (${i.day}): ${i.title} | type=${i.type} | duration=${i.duration}${isIsoLocked(i.iso) ? " [LOCKED]" : ""}`).join("\n")}
 
-Evaluate this layout for recovery/lifting conflicts and the athlete's note. Return STRICT JSON ONLY (no markdown fences) with:
+Instructions:
+- Never modify any day marked [LOCKED].
+- Fulfill the athlete's request in "Athlete's Note / Request" (adding new rides, lengthening/shortening rides, swapping days, or changing a day to "rest" or "gym") and mark those items with "kind": "requested".
+- If adding/extending a workout creates a recovery or lifting conflict on a neighboring unlocked day, you may also include optional neighboring-day adjustments marked "kind": "suggestion" for the athlete to approve.
+- Return STRICT JSON ONLY (no markdown fences):
 {
   "coach_note": "2-3 sentence concise assessment & advice",
   "adjustments": [
-    { "iso": "YYYY-MM-DD", "type": "endurance", "title": "Workout Title", "duration": "60 min", "pwr": "165W (66%)", "reason": "Why adjusted", "zwo_xml": "<workout_file><name>...</name><sportType>bike</sportType><workout><Warmup Duration=\\"600\\" PowerLow=\\"0.50\\" PowerHigh=\\"0.68\\"/><SteadyState Duration=\\"2400\\" Power=\\"0.68\\"/><Cooldown Duration=\\"600\\" PowerLow=\\"0.65\\" PowerHigh=\\"0.45\\"/></workout></workout_file>" }
+    { "iso": "YYYY-MM-DD", "kind": "requested", "type": "endurance", "title": "Workout Title", "duration": "60 min", "pwr": "165W (66%)", "reason": "Why adjusted", "zwo_xml": "<workout_file><name>...</name><sportType>bike</sportType><workout><Warmup Duration=\\"600\\" PowerLow=\\"0.50\\" PowerHigh=\\"0.68\\"/><SteadyState Duration=\\"2400\\" Power=\\"0.68\\"/><Cooldown Duration=\\"600\\" PowerLow=\\"0.65\\" PowerHigh=\\"0.45\\"/></workout></workout_file>" }
   ]
 }
-Use "type": "endurance" (Zone 2), "intervals" (Sweet Spot/Tempo/Threshold), or "long" (90m+ base). Only include adjustments for cycling days that need adding, tweaking, or syncing to Zwift/Intervals.icu.`;
+Use "type": "endurance" | "intervals" | "long" | "gym" | "rest". Set "zwo_xml": null for "gym" or "rest".`;
 
       try {
         const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${geminiKey}`, {
@@ -1897,17 +1901,47 @@ Use "type": "endurance" (Zone 2), "intervals" (Sweet Spot/Tempo/Threshold), or "
         const parsed = JSON.parse(rawText);
 
         aiCoachNote.textContent = parsed.coach_note || "Schedule looks balanced!";
-        latestAdaptedEvents = parsed.adjustments || [];
-        aiAdjustmentsList.innerHTML = latestAdaptedEvents.map(adj => `
-          <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-            <div class="flex justify-between font-bold text-slate-200"><span>${adj.iso}: ${adj.title}</span><span class="text-blue-400 font-mono">${adj.duration} • ${adj.pwr}</span></div>
-            <p class="text-slate-400 mt-0.5">${adj.reason}</p>
-          </div>
-        `).join("") || `<p class="text-slate-400 italic">No adjustments needed—ready to push!</p>`;
+        latestAdaptedEvents = (parsed.adjustments || []).filter(a => !isIsoLocked(a.iso)).map((a, idx) => ({
+          ...a,
+          _idx: idx,
+          _approved: a.kind !== "suggestion"
+        }));
 
-        if (LIVE_TELEMETRY?.keys?.intervals && latestAdaptedEvents.length > 0) {
-          pushIntervalsBtn.classList.remove("hidden");
-        }
+        const updatePushBtnLabel = () => {
+          const approvedCount = latestAdaptedEvents.filter(a => a._approved).length;
+          pushIntervalsBtn.classList.toggle("hidden", !LIVE_TELEMETRY?.keys?.intervals || approvedCount === 0);
+          pushIntervalsBtn.textContent = `Apply & Push Approved (${approvedCount}) to Intervals.icu`;
+        };
+
+        aiAdjustmentsList.innerHTML = latestAdaptedEvents.map((adj, idx) => {
+          const isSug = adj.kind === "suggestion";
+          const badge = isSug
+            ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">💡 COACH SUGGESTION</span>`
+            : `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">✓ REQUESTED</span>`;
+          return `
+            <label class="block p-2.5 rounded-lg bg-slate-950 border ${adj._approved ? 'border-blue-500/50' : 'border-slate-800 opacity-75'} cursor-pointer transition">
+              <div class="flex items-start gap-2.5">
+                <input type="checkbox" data-adj-idx="${idx}" class="adj-approve-cb mt-0.5 rounded bg-slate-900 border-slate-600 text-blue-500 focus:ring-blue-500" ${adj._approved ? "checked" : ""}/>
+                <div class="flex-1 min-w-0">
+                  <div class="flex flex-wrap items-center justify-between gap-1.5 font-bold text-slate-200">
+                    <span class="flex items-center gap-1.5">${adj.iso}: ${adj.title} ${badge}</span>
+                    <span class="text-blue-400 font-mono">${adj.duration || "0 min"}${adj.pwr && adj.pwr !== "N/A" ? " • " + adj.pwr : ""}</span>
+                  </div>
+                  <p class="text-slate-400 mt-0.5">${adj.reason || ""}</p>
+                </div>
+              </div>
+            </label>`;
+        }).join("") || `<p class="text-slate-400 italic">No adjustments needed—ready to push!</p>`;
+
+        aiAdjustmentsList.querySelectorAll(".adj-approve-cb").forEach(cb => {
+          cb.addEventListener("change", e => {
+            const idx = parseInt(e.target.dataset.adjIdx, 10);
+            if (latestAdaptedEvents[idx]) latestAdaptedEvents[idx]._approved = e.target.checked;
+            e.target.closest("label").className = `block p-2.5 rounded-lg bg-slate-950 border ${e.target.checked ? 'border-blue-500/50' : 'border-slate-800 opacity-75'} cursor-pointer transition`;
+            updatePushBtnLabel();
+          });
+        });
+        updatePushBtnLabel();
       } catch (err) {
         aiCoachNote.textContent = "Error calling Gemini API: " + err.message;
       } finally {
@@ -1919,61 +1953,82 @@ Use "type": "endurance" (Zone 2), "intervals" (Sweet Spot/Tempo/Threshold), or "
 
     pushIntervalsBtn.addEventListener("click", async () => {
       const intervalsKey = LIVE_TELEMETRY?.keys?.intervals;
-      if (!intervalsKey || !latestAdaptedEvents.length) return;
+      const approved = latestAdaptedEvents.filter(a => a._approved && !isIsoLocked(a.iso));
+      if (!intervalsKey || !approved.length) return;
       pushIntervalsBtn.disabled = true;
       pushIntervalsBtn.textContent = "Pushing to Intervals.icu...";
 
       const updatedWeeks = new Set();
-      const eventsPayload = latestAdaptedEvents.filter(a => a.zwo_xml).map(adj => {
+      const eventsPayload = [];
+      const toDeleteIsos = [];
+
+      approved.forEach(adj => {
         const tLower = (adj.title || "").toLowerCase();
         const mins = parseInt(adj.duration) || 60;
-        const inferredType = ["intervals", "endurance", "long"].includes(adj.type)
-          ? adj.type
-          : (tLower.includes("sweet") || tLower.includes("tempo") || tLower.includes("thresh") || tLower.includes("surge") || tLower.includes("opener"))
-            ? "intervals"
-            : mins >= 90 ? "long" : "endurance";
+        const isNonRide = adj.type === "rest" || adj.type === "gym" || (!adj.zwo_xml && (tLower.includes("rest") || tLower.includes("off") || tLower.includes("lift")));
+        const inferredType = isNonRide
+          ? (adj.type === "gym" || tLower.includes("lift") ? "gym" : "rest")
+          : ["intervals", "endurance", "long"].includes(adj.type)
+            ? adj.type
+            : (tLower.includes("sweet") || tLower.includes("tempo") || tLower.includes("thresh") || tLower.includes("surge") || tLower.includes("opener"))
+              ? "intervals"
+              : mins >= 90 ? "long" : "endurance";
+
         Object.entries(scheduleData).forEach(([wKey, wList]) => {
           const match = wList.find(x => x.iso === adj.iso);
           if (match) {
             match.type = inferredType;
             match.title = adj.title;
-            match.duration = adj.duration;
-            match.pwr = adj.pwr;
-            match.cad = adj.cad || (match.cad === "0 rpm" || match.cad === "N/A" ? "85 rpm" : match.cad);
-            match.burn = adj.burn || estimateBurn({ ...match, burn: "0 kcal" });
-            match.file = adj.file || `adapted_${adj.iso}.zwo`;
+            match.duration = adj.duration || (inferredType === "rest" ? "0 min" : "45 min");
+            match.pwr = isNonRide ? (inferredType === "gym" ? "N/A" : "0W") : (adj.pwr || "170W");
+            match.cad = isNonRide ? (inferredType === "gym" ? "N/A" : "0 rpm") : (adj.cad || (match.cad === "0 rpm" || match.cad === "N/A" ? "85 rpm" : match.cad));
+            match.burn = isNonRide ? (adj.burn || (inferredType === "gym" ? "310 kcal" : "0 kcal")) : (adj.burn || estimateBurn({ ...match, burn: "0 kcal" }));
+            match.file = isNonRide ? null : (adj.file || `adapted_${adj.iso}.zwo`);
             match.desc = adj.reason || match.desc;
-            match.zwo_xml = adj.zwo_xml;
-            match.profileType = inferredType === "intervals" ? "sweetspot" : inferredType === "long" ? "long" : "zone2";
+            match.zwo_xml = isNonRide ? null : (adj.zwo_xml || getWorkoutZwoXml(match));
+            match.profileType = isNonRide ? null : (inferredType === "intervals" ? "sweetspot" : inferredType === "long" ? "long" : "zone2");
             delete match.tss;
             updatedWeeks.add(wKey);
           }
         });
-        return {
-          category: "WORKOUT",
-          start_date_local: `${adj.iso}T00:00:00`,
-          type: "Ride",
-          external_id: `antigravity_${adj.iso}`,
-          filename: `adapted_${adj.iso}.zwo`,
-          name: adj.title,
-          file_contents: adj.zwo_xml
-        };
+
+        if (isNonRide) {
+          toDeleteIsos.push(adj.iso);
+        } else {
+          const zwo = adj.zwo_xml || getWorkoutZwoXml({ type: inferredType, title: adj.title, duration: adj.duration, cad: adj.cad || "85 rpm", desc: adj.reason });
+          if (zwo) {
+            eventsPayload.push({
+              category: "WORKOUT",
+              start_date_local: `${adj.iso}T00:00:00`,
+              type: "Ride",
+              external_id: `antigravity_${adj.iso}`,
+              filename: `adapted_${adj.iso}.zwo`,
+              name: adj.title,
+              file_contents: zwo
+            });
+          }
+        }
       });
 
       try {
-        const auth = btoa(`API_KEY:${intervalsKey}`);
-        const resp = await fetch("https://intervals.icu/api/v1/athlete/0/events/bulk?upsert=true", {
-          method: "POST",
-          headers: { "Authorization": `Basic ${auth}`, "Content-Type": "application/json" },
-          body: JSON.stringify(eventsPayload)
-        });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        if (eventsPayload.length > 0) {
+          const auth = btoa(`API_KEY:${intervalsKey}`);
+          const resp = await fetch("https://intervals.icu/api/v1/athlete/0/events/bulk?upsert=true", {
+            method: "POST",
+            headers: { "Authorization": `Basic ${auth}`, "Content-Type": "application/json" },
+            body: JSON.stringify(eventsPayload)
+          });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        }
+        for (const delIso of toDeleteIsos) {
+          await deleteIntervalsEventByIso(delIso);
+        }
         await lockBaselineSchedule();
         renderChangesPreview();
         if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
         const weekNote = updatedWeeks.size ? ` (Weeks: ${[...updatedWeeks].join(", ")})` : "";
         pushStatusMsg.className = "p-2.5 rounded-lg text-xs font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30";
-        pushStatusMsg.textContent = `✅ Pushed ${eventsPayload.length} workout(s) to Intervals.icu${weekNote} & locked baseline!`;
+        pushStatusMsg.textContent = `✅ Applied ${approved.length} change(s) (${eventsPayload.length} pushed, ${toDeleteIsos.length} cleared)${weekNote} & locked baseline!`;
         pushStatusMsg.classList.remove("hidden");
         pushIntervalsBtn.disabled = true;
         pushIntervalsBtn.className = "px-4 py-2 bg-emerald-950/70 text-emerald-300 border border-emerald-500/30 rounded-lg text-xs font-bold cursor-default";

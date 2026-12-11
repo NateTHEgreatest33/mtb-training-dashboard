@@ -1140,8 +1140,13 @@
       ski: { type: "rest", title: "Ski Day (Cross-Train)", duration: "360 min", pwr: "N/A", cad: "N/A", burn: "600 kcal", tss: 0, desc: "Full day Michigan downhill skiing: eccentric quad endurance, hip stability & line selection.", file: null, profileType: null }
     };
 
+    function hasQuickWorkoutPicker(item) {
+      if (!item || isIsoLocked(item.iso) || item.type === "gym") return false;
+      return item.type === "rest" || item.id?.endsWith("-sun") || Object.values(SUNDAY_PRESETS).some(p => p.title === item.title);
+    }
+
     function buildSundayPickerHtml(item, compact = false) {
-      if (!item || item.day !== "Sun" || isIsoLocked(item.iso)) return "";
+      if (!hasQuickWorkoutPicker(item)) return "";
       const currentSunKey = item.title.includes("1h Z2") ? "z2_60" : item.title.includes("90m") ? "z2_90" : item.title.includes("Ski") ? "ski" : "rest";
       const sizeCls = compact ? "mt-1 px-1 py-0.5 text-[9px]" : "mt-2 px-1.5 py-1 text-[10px]";
       return `
@@ -1361,7 +1366,7 @@
         card.className = `p-3 rounded-xl bg-slate-900 border border-slate-800 shadow-sm ${isLocked ? "cursor-pointer opacity-90" : "cursor-grab active:cursor-grabbing"} hover:border-blue-500/60 transition group flex flex-col justify-between h-full`;
 
         let miniBar = getMiniBarHtml(item, false);
-        const isSunday = item.day === "Sun";
+        const hasPicker = hasQuickWorkoutPicker(item);
         const sunPickerHtml = buildSundayPickerHtml(item, false);
 
         card.innerHTML = `
@@ -1380,9 +1385,9 @@
           </div>
         `;
 
-        if (isSunday) {
+        if (hasPicker) {
           const picker = card.querySelector(".sun-picker");
-          picker.addEventListener("change", e => {
+          picker?.addEventListener("change", e => {
             applySundayPreset(item, e.target.value, () => boardGrid.children[index]?.querySelector(".sun-sync-msg"));
           });
         }
@@ -1403,7 +1408,8 @@
       document.getElementById("modalPower").textContent = item.pwr !== "N/A" ? item.pwr : "Strength";
       document.getElementById("modalCadence").textContent = item.cad === "N/A" ? "Controlled" : (isRide && (!item.cad || item.cad === "0 rpm")) ? "85 rpm" : item.cad;
       document.getElementById("modalBurn").textContent = estimateBurn(item);
-      document.getElementById("modalFileName").textContent = item.file || (item.zwo_xml ? `adapted_${item.iso}.zwo` : isRide ? `${item.title.replace(/[^a-z0-9]+/gi, "_")}.zwo` : "No .zwo needed");
+      const cleanFile = (item.file === "Phase1_SweetSpot_2x15m.zwo" && !item.title.includes("2x15")) ? null : item.file;
+      document.getElementById("modalFileName").textContent = cleanFile || (item.zwo_xml ? `adapted_${item.iso}.zwo` : isRide ? `${item.title.replace(/[^a-z0-9]+/gi, "_")}.zwo` : "No .zwo needed");
 
       const config = TYPE_COLORS[item.type] || TYPE_COLORS.endurance;
       const badge = document.getElementById("modalTypeBadge");
@@ -1681,7 +1687,7 @@
           </div>
           ${pillHtml}
         `;
-        if (item && item.day === "Sun") {
+        if (hasQuickWorkoutPicker(item)) {
           const picker = cell.querySelector(".sun-picker");
           picker?.addEventListener("change", e => {
             applySundayPreset(item, e.target.value, () => grid.querySelector(`[data-iso="${item.iso}"] .sun-sync-msg`));

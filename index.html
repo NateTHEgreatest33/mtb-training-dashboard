@@ -976,8 +976,14 @@
     let draggedIso = null;
     let justDragged = false;
 
+    function isIsoLocked(iso) {
+      const todayIso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+      return Boolean(iso && (iso < todayIso || completedDatesSet.has(iso)));
+    }
+
     function swapWorkoutsByIso(fromIso, toIso) {
       if (!fromIso || !toIso || fromIso === toIso) return;
+      if (isIsoLocked(fromIso) || isIsoLocked(toIso)) return;
       let fromLoc = null, toLoc = null;
       Object.keys(scheduleData).forEach(wKey => {
         scheduleData[wKey].forEach((item, idx) => {
@@ -1005,7 +1011,8 @@
     }
 
     function attachDragAndDrop(dragEl, dropEl, iso, item) {
-      if (dropEl) {
+      const locked = isIsoLocked(iso);
+      if (dropEl && !locked) {
         dropEl.dataset.dropIso = iso;
         dropEl.addEventListener("dragover", e => { e.preventDefault(); dropEl.classList.add("drag-over"); });
         dropEl.addEventListener("dragleave", () => dropEl.classList.remove("drag-over"));
@@ -1017,6 +1024,12 @@
       }
 
       if (!dragEl || !item) return;
+
+      if (locked) {
+        dragEl.draggable = false;
+        dragEl.addEventListener("click", () => openInspector(item));
+        return;
+      }
 
       // Desktop HTML5 Drag (disabled on touch so iPadOS doesn't trigger native drag & cancel touch events)
       const isFinePointer = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -1128,7 +1141,7 @@
     };
 
     function buildSundayPickerHtml(item, compact = false) {
-      if (!item || item.day !== "Sun") return "";
+      if (!item || item.day !== "Sun" || isIsoLocked(item.iso)) return "";
       const currentSunKey = item.title.includes("1h Z2") ? "z2_60" : item.title.includes("90m") ? "z2_90" : item.title.includes("Ski") ? "ski" : "rest";
       const sizeCls = compact ? "mt-1 px-1 py-0.5 text-[9px]" : "mt-2 px-1.5 py-1 text-[10px]";
       return `
@@ -1343,8 +1356,9 @@
 
         const slot = col.querySelector(".card-slot");
         const card = document.createElement("div");
-        card.draggable = true;
-        card.className = "p-3 rounded-xl bg-slate-900 border border-slate-800 shadow-sm cursor-grab active:cursor-grabbing hover:border-blue-500/60 transition group flex flex-col justify-between h-full";
+        const isLocked = isIsoLocked(item.iso);
+        card.draggable = !isLocked;
+        card.className = `p-3 rounded-xl bg-slate-900 border border-slate-800 shadow-sm ${isLocked ? "cursor-pointer opacity-90" : "cursor-grab active:cursor-grabbing"} hover:border-blue-500/60 transition group flex flex-col justify-between h-full`;
 
         let miniBar = getMiniBarHtml(item, false);
         const isSunday = item.day === "Sun";
@@ -1420,18 +1434,24 @@
     document.getElementById("closeModalBtn").addEventListener("click", () => document.getElementById("workoutModal").classList.add("hidden"));
     document.getElementById("weekSelector").addEventListener("change", e => { currentWeek = e.target.value; saveViewState(); renderBoard(); });
     document.getElementById("resetWeekBtn").addEventListener("click", () => {
+      const resetUnlockedWeek = (wKey) => {
+        const baseWeek = baselineSchedule[wKey] || DEFAULT_WEEKS[wKey];
+        const curWeek = scheduleData[wKey] || [];
+        scheduleData[wKey] = baseWeek.map((baseDay, idx) => {
+          const curDay = curWeek.find(c => c.iso === baseDay.iso) || curWeek[idx];
+          return (curDay && isIsoLocked(curDay.iso)) ? curDay : JSON.parse(JSON.stringify(baseDay));
+        });
+      };
       if (activeView === "month") {
         const prefix = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-`;
         Object.keys(DEFAULT_WEEKS).forEach(wKey => {
           const baseWeek = baselineSchedule[wKey] || DEFAULT_WEEKS[wKey];
           const touchesMonth = baseWeek.some(d => d.iso.startsWith(prefix)) ||
             (scheduleData[wKey] || []).some(d => d.iso.startsWith(prefix));
-          if (touchesMonth) {
-            scheduleData[wKey] = JSON.parse(JSON.stringify(baseWeek));
-          }
+          if (touchesMonth) resetUnlockedWeek(wKey);
         });
       } else {
-        scheduleData[currentWeek] = JSON.parse(JSON.stringify(baselineSchedule[currentWeek] || DEFAULT_WEEKS[currentWeek]));
+        resetUnlockedWeek(currentWeek);
       }
       saveSchedule();
       renderBoard();
@@ -1620,8 +1640,9 @@
             rest: "bg-slate-800/70 text-slate-400 border-slate-700"
           };
           const pCol = pillColors[item.type] || pillColors.endurance;
+          const isLocked = isIsoLocked(iso);
           pillHtml = `
-            <div class="month-pill mt-1 p-1.5 rounded-lg border text-[10px] leading-tight cursor-grab active:cursor-grabbing ${pCol}">
+            <div class="month-pill mt-1 p-1.5 rounded-lg border text-[10px] leading-tight ${isLocked ? "cursor-pointer opacity-90" : "cursor-grab active:cursor-grabbing"} ${pCol}">
               <div class="font-bold truncate">${item.title}</div>
               <div class="font-mono text-[9px] opacity-80 mt-0.5">${item.duration}${item.pwr !== 'N/A' ? ' • ' + item.pwr : ''}</div>
               ${getMiniBarHtml(item, true)}

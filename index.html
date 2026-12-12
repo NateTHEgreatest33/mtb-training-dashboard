@@ -1185,8 +1185,7 @@
       },
       z2_90: {
         type: "long", title: "90m Base Ride", duration: "90 min", pwr: "168W (62%)", cad: "82 rpm", burn: "820 kcal", tss: 65,
-        desc: "90m steady Zone 2 aerobic base (165-175W).", file: "Phase1_Long_Base_90m_SaddleSaver.zwo", profileType: "long",
-        zwo_xml: `<workout_file><author>Antigravity</author><name>Sunday 90m Long Base</name><sportType>bike</sportType><workout><Warmup Duration="480" PowerLow="0.48" PowerHigh="0.62"/><SteadyState Duration="4440" Power="0.63" Cadence="82"><textevent timeoffset="900" message="Sit upright hands-free for 45s to relieve saddle pressure."/><textevent timeoffset="2700" message="45m in! Sip fluids and stay relaxed."/></SteadyState><Cooldown Duration="480" PowerLow="0.60" PowerHigh="0.45"/></workout></workout_file>`
+        desc: "90m steady Zone 2 aerobic base (165-175W) with 15-min Saddle-Saver relief segments.", file: "Phase1_Long_Base_90m_SaddleSaver.zwo", profileType: "long"
       },
       ski: { type: "rest", title: "Ski Day (Cross-Train)", duration: "360 min", pwr: "N/A", cad: "N/A", burn: "600 kcal", tss: 0, desc: "Full day Michigan downhill skiing: eccentric quad endurance, hip stability & line selection.", file: null, profileType: null }
     };
@@ -1291,6 +1290,25 @@
       return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
+    function buildSaddleSaverBlocks(totalMins, pwr = "0.65", cad = 85) {
+      const warmup = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="${pwr}"><textevent timeoffset="10" message="Long Base Ride with 15-min Saddle-Saver cues!"/><textevent timeoffset="300" message="Relax shoulders, soft elbows, steady breathing."/></Warmup>`;
+      const cooldown = `<Cooldown Duration="600" PowerLow="0.62" PowerHigh="0.45"><textevent timeoffset="0" message="Cooldown! Spin light to flush the legs."/></Cooldown>`;
+      let rem = Math.max(900, totalMins * 60 - 1200);
+      let mid = "";
+      let blockIdx = 1;
+      while (rem >= 900) {
+        const fuelMsg = blockIdx % 2 === 0 ? "🍌 FUEL & HYDRATION CHECK: Sip fluids + carbs." : "💧 HYDRATION CHECK: 2-3 big gulps of water/electrolytes.";
+        mid += `<SteadyState Duration="840" Power="${pwr}" Cadence="${cad}"><textevent timeoffset="300" message="${fuelMsg}"/><textevent timeoffset="780" message="🚨 SADDLE RELIEF in 60s! Get ready to stand."/></SteadyState>`;
+        mid += `<SteadyState Duration="60" Power="0.72" Cadence="72"><textevent timeoffset="0" message="STAND UP! Out of the saddle for 45-60s to relieve sit-bone pressure!"/><textevent timeoffset="45" message="Sit back down smoothly and spin back up to ${cad} RPM."/></SteadyState>`;
+        rem -= 900;
+        blockIdx++;
+      }
+      if (rem > 0) {
+        mid += `<SteadyState Duration="${rem}" Power="${pwr}" Cadence="${cad}"/>`;
+      }
+      return warmup + mid + cooldown;
+    }
+
     function getWorkoutZwoXml(item) {
       if (!item || item.type === "rest" || item.type === "gym") return null;
       if (item.zwo_xml) return item.zwo_xml;
@@ -1324,9 +1342,12 @@
         blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.72"/><SteadyState Duration="600" Power="0.84" Cadence="${cad}"/><SteadyState Duration="30" Power="1.05" Cadence="95"/><SteadyState Duration="180" Power="0.55" Cadence="85"/><SteadyState Duration="600" Power="0.84" Cadence="${cad}"/><SteadyState Duration="30" Power="1.05" Cadence="95"/><SteadyState Duration="180" Power="0.55" Cadence="85"/><SteadyState Duration="600" Power="0.84" Cadence="${cad}"/><SteadyState Duration="30" Power="1.05" Cadence="95"/><Cooldown Duration="750" PowerLow="0.65" PowerHigh="0.45"/>`;
       } else if (t.includes("opener")) {
         blocks = `<Warmup Duration="600" PowerLow="0.48" PowerHigh="0.70"/><SteadyState Duration="180" Power="0.90" Cadence="92"/><SteadyState Duration="180" Power="0.55" Cadence="85"/><SteadyState Duration="180" Power="0.90" Cadence="92"/><SteadyState Duration="180" Power="0.55" Cadence="85"/><SteadyState Duration="180" Power="0.90" Cadence="92"/><Cooldown Duration="1200" PowerLow="0.62" PowerHigh="0.45"/>`;
+      } else if ((mins >= 90 || item.type === "long") && !t.includes("easy") && !t.includes("z1")) {
+        const pwr = mins >= 150 ? "0.65" : "0.63";
+        blocks = buildSaddleSaverBlocks(mins, pwr, cad);
       } else {
         const steadySecs = Math.max(600, mins * 60 - 960);
-        const pwr = t.includes("easy") || t.includes("z1") ? "0.60" : mins >= 90 ? "0.63" : "0.65";
+        const pwr = t.includes("easy") || t.includes("z1") ? "0.60" : "0.65";
         blocks = `<Warmup Duration="480" PowerLow="0.48" PowerHigh="0.63"/><SteadyState Duration="${steadySecs}" Power="${pwr}" Cadence="${cad}"/><Cooldown Duration="480" PowerLow="0.60" PowerHigh="0.45"/>`;
       }
 
@@ -1926,6 +1947,7 @@ Instructions:
     { "iso": "YYYY-MM-DD", "kind": "requested", "type": "endurance", "title": "Workout Title", "duration": "60 min", "pwr": "165W (66%)", "reason": "Why adjusted", "zwo_xml": "<workout_file><name>...</name><sportType>bike</sportType><workout><Warmup Duration=\\"600\\" PowerLow=\\"0.50\\" PowerHigh=\\"0.68\\"/><SteadyState Duration=\\"2400\\" Power=\\"0.68\\"/><Cooldown Duration=\\"600\\" PowerLow=\\"0.65\\" PowerHigh=\\"0.45\\"/></workout></workout_file>" }
   ]
 }
+- For any long Zone 2 / endurance ride >= 90 min, include 15-minute Saddle-Saver relief segments (<SteadyState Duration="840" Power="0.65"/> followed by <SteadyState Duration="60" Power="0.72" Cadence="72"/>).
 Use "type": "endurance" | "intervals" | "long" | "gym" | "rest". Set "zwo_xml": null for "gym" or "rest".`;
 
       try {

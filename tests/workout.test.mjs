@@ -1,0 +1,84 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  escapeHtml, estimateBurn, estimateTss, computeFutureFormMap,
+  buildSaddleSaverBlocks, getWorkoutZwoXml, getWorkoutBarsSpec
+} from "../js/workout.js";
+import { encryptPayload, decryptPayload } from "../js/crypto.js";
+import { DEFAULT_WEEKS } from "../js/data.js";
+
+test("escapeHtml neutralizes HTML/script injection", () => {
+  const dirty = `<img src=x onerror="alert('xss')"> & 'test'`;
+  const clean = escapeHtml(dirty);
+  assert.ok(!clean.includes("<"));
+  assert.ok(!clean.includes(">"));
+  assert.ok(clean.includes("&lt;img"));
+  assert.ok(clean.includes("&quot;"));
+});
+
+test("estimateTss scores rest/gym at 0 and cycling workouts accurately", () => {
+  assert.equal(estimateTss({ type: "rest", duration: "0 min", title: "Rest" }), 0);
+  assert.equal(estimateTss({ type: "gym", duration: "50 min", title: "Lift A" }), 0);
+  assert.equal(estimateTss({ type: "intervals", duration: "60 min", title: "Sweet Spot 2x15m" }), 70);
+  assert.equal(estimateTss({ type: "intervals", duration: "60 min", title: "Threshold 3x10m" }), 78);
+  assert.equal(estimateTss({ type: "endurance", duration: "90 min", title: "Zone 2 Base" }), 69);
+});
+
+test("estimateBurn computes kcal for rides missing burn", () => {
+  assert.equal(estimateBurn({ type: "rest", burn: "0 kcal" }), "0 kcal");
+  assert.equal(estimateBurn({ type: "endurance", duration: "60 min", pwr: "175W (70%)", burn: "0 kcal" }), "655 kcal");
+  assert.equal(estimateBurn({ type: "long", duration: "120 min", pwr: "170W", burn: "1,220 kcal" }), "1,220 kcal");
+});
+
+test("computeFutureFormMap skips completed today and projects next 7 days", () => {
+  const sched = {
+    "1": [
+      { iso: "2026-12-15", type: "intervals", title: "Sweet Spot 2x15m", duration: "60 min" },
+      { iso: "2026-12-16", type: "endurance", title: "Zone 2", duration: "60 min" }
+    ]
+  };
+  const latest = { ctl: 42.0, atl: 50.0, tsb: -8.0 };
+  const done = new Set(["2026-12-15"]);
+  const { map, futurePts } = computeFutureFormMap(sched, latest, done, "2026-12-15");
+  assert.equal(map["2026-12-15"].tsb, -8.0);
+  assert.equal(futurePts.length, 1);
+  assert.equal(futurePts[0].date, "2026-12-16");
+  assert.ok(futurePts[0].ctl > 42.0);
+});
+
+test("getWorkoutZwoXml includes 15-min Saddle-Saver segments for long rides >= 90m", () => {
+  const zwo = getWorkoutZwoXml({ type: "long", title: "2.5h Long Base", duration: "150 min", cad: "85 rpm", desc: "Endurance" });
+  assert.ok(zwo.includes("STAND UP!"));
+  assert.ok(zwo.includes('Power="0.72" Cadence="72"'));
+  assert.equal(getWorkoutZwoXml({ type: "gym", title: "Lift A", duration: "50 min" }), null);
+});
+
+test("getWorkoutBarsSpec matches Sweet Spot, Openers, and Surges", () => {
+  const ss = getWorkoutBarsSpec({ type: "intervals", title: "Sweet Spot 2x20m", duration: "70 min" });
+  assert.equal(ss.kind, "blocks");
+  assert.equal(ss.blocks.length, 2);
+  assert.equal(ss.blocks[0].tw, "bg-yellow-500");
+
+  const op = getWorkoutBarsSpec({ type: "intervals", title: "Zwift Openers", duration: "45 min" });
+  assert.equal(op.blocks.length, 3);
+  assert.equal(op.blocks[0].label, "3m @ 90%");
+
+  const surge = getWorkoutBarsSpec({ type: "intervals", title: "Tempo Surges", duration: "60 min" });
+  assert.equal(surge.kind, "surge");
+});
+
+test("WebCrypto encryptPayload/decryptPayload round-trips cleanly", async () => {
+  const payload = { schedule: { "1": [] }, updated_at: "2026-12-15T12:00:00Z" };
+  const enc = await encryptPayload(payload, "test-secret-pw");
+  const dec = await decryptPayload(enc, "test-secret-pw");
+  assert.deepEqual(dec, payload);
+});
+
+test("DEFAULT_WEEKS covers 16 weeks with 7 valid ISO days each", () => {
+  assert.equal(Object.keys(DEFAULT_WEEKS).length, 16);
+  for (let w = 1; w <= 16; w++) {
+    const days = DEFAULT_WEEKS[String(w)];
+    assert.equal(days.length, 7);
+    days.forEach(d => assert.match(d.iso, /^\d{4}-\d{2}-\d{2}$/));
+  }
+});

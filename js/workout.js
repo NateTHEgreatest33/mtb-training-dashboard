@@ -1,0 +1,190 @@
+/**
+ * Pure workout math, Banister form projections, ZWO generation, and visual bar specifications.
+ */
+
+export const getNow = () => new Date();
+
+export function getTodayIso(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export function escapeHtml(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function escXml(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+export function estimateBurn(item) {
+  if (!item || item.type === "rest" || item.type === "gym") return item?.burn || "0 kcal";
+  if (item.burn && item.burn !== "0 kcal") return item.burn;
+  const mins = parseInt(item.duration, 10) || 0;
+  if (mins <= 0) return "0 kcal";
+  const wattsMatch = String(item.pwr || "").match(/(\d+)\s*W/i);
+  const watts = wattsMatch ? parseInt(wattsMatch[1], 10) : (item.type === "intervals" ? 215 : 170);
+  return `${Math.round((watts * mins * 60 / 1000) * 1.04).toLocaleString()} kcal`;
+}
+
+export function estimateTss(item) {
+  if (typeof item.tss === "number") return item.tss;
+  if (item.type === "rest" || item.type === "gym") return 0;
+  const mins = parseInt(item.duration, 10) || 0;
+  if (mins <= 0) return 0;
+  const t = (item.title || "").toLowerCase();
+  if (t.includes("threshold") || t.includes("over-under")) return Math.round((mins / 60) * 78);
+  if (t.includes("torque")) return Math.round((mins / 60) * 68);
+  if (t.includes("sweet spot")) return Math.round((mins / 60) * 70);
+  if (t.includes("surge") || t.includes("tempo")) return Math.round((mins / 60) * 72);
+  if (t.includes("opener")) return Math.round((mins / 60) * 60);
+  return Math.round((mins / 60) * 46);
+}
+
+export function computeFutureFormMap(scheduleData, latest, completedDatesSet, todayIso = getTodayIso()) {
+  if (!latest || latest.ctl == null || latest.atl == null) return { map: {}, futurePts: [] };
+  let ctl = latest.ctl;
+  let atl = latest.atl;
+
+  const allDays = [];
+  Object.values(scheduleData).forEach(w => w.forEach(d => allDays.push(d)));
+  allDays.sort((a, b) => a.iso.localeCompare(b.iso));
+
+  const map = {};
+  const futurePts = [];
+  allDays.forEach(item => {
+    if (item.iso === todayIso) {
+      if (completedDatesSet.has(todayIso)) {
+        map[todayIso] = { tss: estimateTss(item), ctl: Math.round(ctl * 10) / 10, atl: Math.round(atl * 10) / 10, tsb: Math.round((ctl - atl) * 10) / 10 };
+      } else {
+        const tss = estimateTss(item);
+        ctl = ctl * (41 / 42) + tss * (1 / 42);
+        atl = atl * (6 / 7) + tss * (1 / 7);
+        map[todayIso] = { tss, ctl: Math.round(ctl * 10) / 10, atl: Math.round(atl * 10) / 10, tsb: Math.round((ctl - atl) * 10) / 10 };
+      }
+    } else if (item.iso > todayIso && futurePts.length < 7) {
+      const tss = estimateTss(item);
+      ctl = ctl * (41 / 42) + tss * (1 / 42);
+      atl = atl * (6 / 7) + tss * (1 / 7);
+      const tsb = Math.round((ctl - atl) * 10) / 10;
+      map[item.iso] = { tss, ctl: Math.round(ctl * 10) / 10, atl: Math.round(atl * 10) / 10, tsb };
+      futurePts.push({ date: item.iso, ctl: map[item.iso].ctl, atl: map[item.iso].atl, tsb, projected: true });
+    }
+  });
+  return { map, futurePts };
+}
+
+export function buildSaddleSaverBlocks(totalMins, pwr = "0.65", cad = 85) {
+  const warmup = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="${pwr}"><textevent timeoffset="10" message="Long Base Ride with 15-min Saddle-Saver cues!"/><textevent timeoffset="300" message="Relax shoulders, soft elbows, steady breathing."/></Warmup>`;
+  const cooldown = `<Cooldown Duration="600" PowerLow="0.62" PowerHigh="0.45"><textevent timeoffset="0" message="Cooldown! Spin light to flush the legs."/></Cooldown>`;
+  let rem = Math.max(900, totalMins * 60 - 1200);
+  let mid = "";
+  let blockIdx = 1;
+  while (rem >= 900) {
+    const fuelMsg = blockIdx % 2 === 0 ? "🍌 FUEL & HYDRATION CHECK: Sip fluids + carbs." : "💧 HYDRATION CHECK: 2-3 big gulps of water/electrolytes.";
+    mid += `<SteadyState Duration="840" Power="${pwr}" Cadence="${cad}"><textevent timeoffset="300" message="${fuelMsg}"/><textevent timeoffset="780" message="🚨 SADDLE RELIEF in 60s! Get ready to stand."/></SteadyState>`;
+    mid += `<SteadyState Duration="60" Power="0.72" Cadence="72"><textevent timeoffset="0" message="STAND UP! Out of the saddle for 45-60s to relieve sit-bone pressure!"/><textevent timeoffset="45" message="Sit back down smoothly and spin back up to ${cad} RPM."/></SteadyState>`;
+    rem -= 900;
+    blockIdx++;
+  }
+  if (rem > 0) {
+    mid += `<SteadyState Duration="${rem}" Power="${pwr}" Cadence="${cad}"/>`;
+  }
+  return warmup + mid + cooldown;
+}
+
+export function getWorkoutZwoXml(item) {
+  if (!item || item.type === "rest" || item.type === "gym") return null;
+  if (item.zwo_xml) return item.zwo_xml;
+  const mins = parseInt(item.duration, 10) || 60;
+  const cad = parseInt(item.cad, 10) || 86;
+  const title = item.title || "Training Ride";
+  const t = title.toLowerCase();
+  let blocks = "";
+
+  if (t.includes("2x20") && t.includes("threshold")) {
+    blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.78"/><SteadyState Duration="1200" Power="1.00" Cadence="${cad}"/><SteadyState Duration="300" Power="0.55" Cadence="85"/><SteadyState Duration="1200" Power="1.00" Cadence="${cad}"/><Cooldown Duration="1200" PowerLow="0.65" PowerHigh="0.45"/>`;
+  } else if (t.includes("threshold")) {
+    const rep = t.includes("3x12") || t.includes("2x12") ? 720 : 600;
+    const count = t.includes("2x12") ? 2 : 3;
+    const repsXml = Array.from({ length: count }, () => `<SteadyState Duration="${rep}" Power="1.00" Cadence="${cad}"/>`).join(`<SteadyState Duration="300" Power="0.55" Cadence="85"/>`);
+    blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.78"/>${repsXml}<Cooldown Duration="900" PowerLow="0.65" PowerHigh="0.45"/>`;
+  } else if (t.includes("over-under")) {
+    const ou = `<SteadyState Duration="120" Power="0.95" Cadence="${cad}"/><SteadyState Duration="60" Power="1.05" Cadence="95"/><SteadyState Duration="120" Power="0.95" Cadence="${cad}"/><SteadyState Duration="60" Power="1.05" Cadence="95"/><SteadyState Duration="120" Power="0.95" Cadence="${cad}"/><SteadyState Duration="60" Power="1.05" Cadence="95"/>`;
+    blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.78"/>${ou}<SteadyState Duration="300" Power="0.55" Cadence="85"/>${ou}<SteadyState Duration="300" Power="0.55" Cadence="85"/>${ou}<Cooldown Duration="900" PowerLow="0.65" PowerHigh="0.45"/>`;
+  } else if (t.includes("torque")) {
+    const rep = t.includes("4x10") ? 600 : 480;
+    const repsXml = Array.from({ length: 4 }, () => `<SteadyState Duration="${rep}" Power="0.86" Cadence="60"/>`).join(`<SteadyState Duration="240" Power="0.55" Cadence="90"/>`);
+    blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.72"/>${repsXml}<Cooldown Duration="600" PowerLow="0.65" PowerHigh="0.45"/>`;
+  } else if (t.includes("2x20")) {
+    blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.75"/><SteadyState Duration="1200" Power="0.89" Cadence="${cad}"/><SteadyState Duration="300" Power="0.55" Cadence="85"/><SteadyState Duration="1200" Power="0.91" Cadence="${cad}"/><Cooldown Duration="900" PowerLow="0.65" PowerHigh="0.45"/>`;
+  } else if (t.includes("3x15")) {
+    blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.75"/><SteadyState Duration="900" Power="0.90" Cadence="${cad}"/><SteadyState Duration="300" Power="0.55" Cadence="85"/><SteadyState Duration="900" Power="0.90" Cadence="${cad}"/><SteadyState Duration="300" Power="0.55" Cadence="85"/><SteadyState Duration="900" Power="0.91" Cadence="${cad}"/><Cooldown Duration="600" PowerLow="0.65" PowerHigh="0.45"/>`;
+  } else if (t.includes("tempo / ss") || t.includes("combo")) {
+    blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.72"/><SteadyState Duration="1200" Power="0.84" Cadence="${cad}"/><SteadyState Duration="300" Power="0.55" Cadence="85"/><SteadyState Duration="1200" Power="0.89" Cadence="${cad}"/><Cooldown Duration="600" PowerLow="0.65" PowerHigh="0.45"/>`;
+  } else if (t.includes("surge")) {
+    blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.72"/><SteadyState Duration="600" Power="0.84" Cadence="${cad}"/><SteadyState Duration="30" Power="1.05" Cadence="95"/><SteadyState Duration="180" Power="0.55" Cadence="85"/><SteadyState Duration="600" Power="0.84" Cadence="${cad}"/><SteadyState Duration="30" Power="1.05" Cadence="95"/><SteadyState Duration="180" Power="0.55" Cadence="85"/><SteadyState Duration="600" Power="0.84" Cadence="${cad}"/><SteadyState Duration="30" Power="1.05" Cadence="95"/><Cooldown Duration="750" PowerLow="0.65" PowerHigh="0.45"/>`;
+  } else if (t.includes("opener")) {
+    blocks = `<Warmup Duration="600" PowerLow="0.48" PowerHigh="0.70"/><SteadyState Duration="180" Power="0.90" Cadence="92"/><SteadyState Duration="180" Power="0.55" Cadence="85"/><SteadyState Duration="180" Power="0.90" Cadence="92"/><SteadyState Duration="180" Power="0.55" Cadence="85"/><SteadyState Duration="180" Power="0.90" Cadence="92"/><Cooldown Duration="1200" PowerLow="0.62" PowerHigh="0.45"/>`;
+  } else if ((mins >= 90 || item.type === "long") && !t.includes("easy") && !t.includes("z1")) {
+    const pwr = mins >= 150 ? "0.65" : "0.63";
+    blocks = buildSaddleSaverBlocks(mins, pwr, cad);
+  } else {
+    const steadySecs = Math.max(600, mins * 60 - 960);
+    const pwr = t.includes("easy") || t.includes("z1") ? "0.60" : "0.65";
+    blocks = `<Warmup Duration="480" PowerLow="0.48" PowerHigh="0.63"/><SteadyState Duration="${steadySecs}" Power="${pwr}" Cadence="${cad}"/><Cooldown Duration="480" PowerLow="0.60" PowerHigh="0.45"/>`;
+  }
+
+  return `<workout_file><author>Antigravity</author><name>${escXml(title)}</name><description>${escXml(item.desc || "")}</description><sportType>bike</sportType><workout>${blocks}</workout></workout_file>`;
+}
+
+export function getWorkoutBarsSpec(item) {
+  if (!item || item.type === "rest") return { kind: "rest" };
+  if (item.type === "gym") return { kind: "gym" };
+  if (item.type === "endurance" || item.type === "long") {
+    return { kind: "steady", tw: "bg-blue-500", hex: "#3b82f6", label: `${item.duration} Steady Zone 2 (${item.pwr}) • Blue Z2 Base` };
+  }
+
+  const tl = (item.title || "").toLowerCase();
+  if (tl.includes("surge")) {
+    return {
+      kind: "surge",
+      blocks: Array.from({ length: 3 }, () => ({
+        label: "10m Z3", tw: "bg-green-500", hex: "#22c55e", textHex: "#ffffff",
+        spikeTw: "bg-red-500", spikeHex: "#ef4444", spikeLabel: "30s"
+      }))
+    };
+  }
+  if (tl.includes("opener")) {
+    return {
+      kind: "blocks", gapLabel: "3m Z1",
+      blocks: Array.from({ length: 3 }, () => ({ label: "3m @ 90%", tw: "bg-yellow-500", hex: "#eab308", textHex: "#000000" }))
+    };
+  }
+  if (tl.includes("combo") || tl.includes("tempo / ss")) {
+    return {
+      kind: "blocks", gapLabel: "5m Z1",
+      blocks: [
+        { label: "20m @ 84% (Z3)", tw: "bg-green-500", hex: "#22c55e", textHex: "#ffffff" },
+        { label: "20m @ 89% (SS)", tw: "bg-yellow-500", hex: "#eab308", textHex: "#000000" }
+      ]
+    };
+  }
+  const repMatch = tl.match(/(\d+)\s*x\s*(\d+)\s*m/);
+  const count = repMatch ? Math.min(4, Math.max(2, parseInt(repMatch[1], 10))) : 2;
+  const mins = repMatch ? repMatch[2] : "15";
+  const isThresh = tl.includes("threshold") || tl.includes("over-under");
+  const isTorque = tl.includes("torque");
+  const tw = isThresh ? "bg-red-500" : isTorque ? "bg-orange-500" : "bg-yellow-500";
+  const hex = isThresh ? "#ef4444" : isTorque ? "#f97316" : "#eab308";
+  const textHex = isThresh ? "#ffffff" : "#000000";
+  const pwrLbl = tl.includes("over-under") ? "O/U 95–105%" : isThresh ? "100% (Z4)" : isTorque ? "86% @ 60rpm" : "90% (SS)";
+  return {
+    kind: "blocks", gapLabel: "5m Z1",
+    blocks: Array.from({ length: count }, () => ({ label: `${mins}m @ ${pwrLbl}`, tw, hex, textHex }))
+  };
+}

@@ -1510,7 +1510,7 @@
       upcomingDays.sort((a, b) => a.iso.localeCompare(b.iso));
       const upcomingWindow = upcomingDays.slice(0, 42);
 
-      const sysPrompt = `You are an elite MTB/Gravel cycling coach. Athlete: Training for Unbound 100 & Iceman Cometh, FTP ~260-270W, 2x full-body lifting.
+      const sysPrompt = `You are an elite MTB/Gravel cycling coach. Athlete: Training for Unbound 100 & Iceman Cometh, FTP is 270W (always calculate watt targets from 270W FTP), 2x full-body lifting.
 Today's Date: ${todayIso}
 Today's Garmin Vitals: Sleep ${vitals.sleep_hrs}h (Score ${vitals.sleep_score}), RHR ${vitals.rhr} bpm, HRV ${vitals.hrv_status} (${vitals.hrv_avg}ms).
 Intervals.icu Load: CTL ${intervalsLatest.ctl}, ATL ${intervalsLatest.atl}, Form ${intervalsLatest.tsb}.

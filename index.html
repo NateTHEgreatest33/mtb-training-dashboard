@@ -667,11 +667,16 @@
     };
 
     const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const now = new Date();
-    const todayStr = `${MONTHS[now.getMonth()]} ${now.getDate()}`;
+    const getNow = () => new Date();
+    const getTodayIso = () => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const escapeHtml = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
     function detectCurrentWeek() {
-      const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const d = getNow();
+      const todayMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
       const ranges = [
         { week: "1", start: new Date(2026, 10, 23).getTime(), end: new Date(2026, 10, 29).getTime() },
         { week: "2", start: new Date(2026, 10, 30).getTime(), end: new Date(2026, 11, 6).getTime() },
@@ -880,7 +885,7 @@
       const latest = LIVE_TELEMETRY?.intervals?.latest;
       if (!latest || latest.ctl == null || latest.atl == null) return { map: {}, futurePts: [] };
       let ctl = latest.ctl, atl = latest.atl;
-      const todayIso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+      const todayIso = getTodayIso();
 
       // Flatten all scheduled days sorted by ISO >= todayIso
       const allDays = [];
@@ -1028,8 +1033,7 @@
     let justDragged = false;
 
     function isIsoLocked(iso) {
-      const todayIso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
-      return Boolean(iso && (iso < todayIso || completedDatesSet.has(iso)));
+      return Boolean(iso && (iso < getTodayIso() || completedDatesSet.has(iso)));
     }
 
     function swapWorkoutsByIso(fromIso, toIso) {
@@ -1057,7 +1061,7 @@
       if (activeView === "month") renderMonthView();
       if (LIVE_TELEMETRY?.intervals?.history) renderIntervalsChart(LIVE_TELEMETRY.intervals.history);
 
-      const todayIso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+      const todayIso = getTodayIso();
       [a, b].filter(x => x.iso >= todayIso).forEach(x => syncItemToIntervals(x));
     }
 
@@ -1252,8 +1256,8 @@
     async function reconcileIntervalsCalendar() {
       const intervalsKey = LIVE_TELEMETRY?.keys?.intervals;
       if (!intervalsKey) return { cleaned: 0, updated: 0 };
-      const todayIso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
-      const endD = new Date(now.getTime() + 21 * 86400000);
+      const todayIso = getTodayIso();
+      const endD = new Date(getNow().getTime() + 42 * 86400000);
       const endIso = `${endD.getFullYear()}-${String(endD.getMonth()+1).padStart(2,'0')}-${String(endD.getDate()).padStart(2,'0')}`;
 
       const byIso = {};
@@ -1264,22 +1268,26 @@
       let cleaned = 0, updated = 0;
 
       try {
-        const resp = await fetch(`https://intervals.icu/api/v1/athlete/0/events?oldest=${todayIso}&newest=${endIso}`, { headers });
+        const resp = await fetch(`https://intervals.icu/api/v1/athlete/0/events?oldest=${todayIso}&newest=${endIso}`, { headers, cache: "no-store" });
         if (!resp.ok) return { cleaned, updated };
         const events = await resp.json();
+        const tasks = [];
         for (const ev of (events || [])) {
           if (ev.category !== "WORKOUT" || !(ev.external_id || "").startsWith("antigravity_")) continue;
           const evIso = (ev.start_date_local || "").slice(0, 10);
           const plan = byIso[evIso];
           if (!plan) continue;
           if (plan.type === "rest" || plan.type === "gym") {
-            const del = await fetch(`https://intervals.icu/api/v1/athlete/0/events/${ev.id}`, { method: "DELETE", headers });
-            if (del.ok) cleaned++;
-          } else if (getWorkoutZwoXml(plan) && ev.name !== plan.title) {
-            await pushSundayWorkoutToIntervals(plan);
-            updated++;
+            tasks.push(fetch(`https://intervals.icu/api/v1/athlete/0/events/${ev.id}`, { method: "DELETE", headers }).then(r => { if (r.ok) cleaned++; }));
+          } else if (getWorkoutZwoXml(plan)) {
+            const evMins = Math.round((ev.moving_time || 0) / 60);
+            const planMins = parseInt(plan.duration) || 0;
+            if (ev.name !== plan.title || (evMins > 0 && planMins > 0 && Math.abs(evMins - planMins) > 5)) {
+              tasks.push(pushSundayWorkoutToIntervals(plan).then(() => { updated++; }));
+            }
           }
         }
+        await Promise.all(tasks);
       } catch (err) {
         console.warn("Intervals reconcile failed:", err);
       }
@@ -1398,7 +1406,7 @@
 
       week.forEach((item, index) => {
         const config = TYPE_COLORS[item.type] || TYPE_COLORS.endurance;
-        const isToday = item.date === todayStr;
+        const isToday = item.iso === getTodayIso();
         const isDone = completedDatesSet.has(item.iso);
         const isPending = pendingSet.has(item.iso);
         const tss = estimateTss(item);
@@ -1516,7 +1524,7 @@
       } else {
         svgBox.innerHTML = `<div class="h-28 flex items-center justify-center text-xs text-slate-400 font-mono"><span>Non-Zwift session (Gym resistance training or full rest).</span></div>`;
       }
-      document.getElementById("modalDescription").innerHTML = `<p><strong>Goal:</strong> ${item.desc}</p>`;
+      document.getElementById("modalDescription").innerHTML = `<p><strong>Goal:</strong> ${escapeHtml(item.desc)}</p>`;
       document.getElementById("workoutModal").classList.remove("hidden");
     }
 
@@ -1550,8 +1558,8 @@
 
     // --- Week / Month / Trails View Toggle ---
     let activeView = ["week", "month", "trails"].includes(savedViewState.activeView) ? savedViewState.activeView : "week";
-    let viewYear = typeof savedViewState.viewYear === "number" ? savedViewState.viewYear : now.getFullYear();
-    let viewMonth = typeof savedViewState.viewMonth === "number" ? savedViewState.viewMonth : now.getMonth();
+    let viewYear = typeof savedViewState.viewYear === "number" ? savedViewState.viewYear : getNow().getFullYear();
+    let viewMonth = typeof savedViewState.viewMonth === "number" ? savedViewState.viewMonth : getNow().getMonth();
 
     function saveViewState() {
       localStorage.setItem("mtb_dash_view_state", JSON.stringify({
@@ -1599,7 +1607,7 @@
     viewTrailsBtn.addEventListener("click", () => setView("trails"));
     document.getElementById("prevMonthBtn").addEventListener("click", () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } saveViewState(); renderMonthView(); });
     document.getElementById("nextMonthBtn").addEventListener("click", () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } saveViewState(); renderMonthView(); });
-    document.getElementById("todayMonthBtn").addEventListener("click", () => { viewYear = now.getFullYear(); viewMonth = now.getMonth(); saveViewState(); renderMonthView(); });
+    document.getElementById("todayMonthBtn").addEventListener("click", () => { const d = getNow(); viewYear = d.getFullYear(); viewMonth = d.getMonth(); saveViewState(); renderMonthView(); });
 
     // --- Garmin-Calibrated Trail & Loop Permutations ---
     const TRAILS_DB = [
@@ -1648,7 +1656,7 @@
       const tssHr = workout === "vo2" ? 78 : workout === "tempo" ? 70 : workout === "recovery" ? 35 : 48;
       const estTss = Math.round((mins / 60) * tssHr);
 
-      const dayNum = now.getDay(); // 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat
+      const dayNum = getNow().getDay(); // 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat
       const isMWFS = [1, 3, 5, 0].includes(dayNum);
       const todayScheduleLabel = isMWFS ? "M/W/F/Su Direction" : "Tu/Th/Sa Direction";
 
@@ -1696,7 +1704,7 @@
       const firstDay = new Date(viewYear, viewMonth, 1);
       const startOffset = (firstDay.getDay() + 6) % 7;
       const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-      const todayIso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+      const todayIso = getTodayIso();
 
       for (let i = 0; i < startOffset; i++) {
         grid.innerHTML += `<div class="min-h-[82px] rounded-xl bg-slate-950/30 border border-slate-900"></div>`;
@@ -1918,13 +1926,15 @@
 
       const vitals = LIVE_TELEMETRY?.garmin?.vitals || {};
       const intervalsLatest = LIVE_TELEMETRY?.intervals?.latest || {};
-      const todayIso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+      const todayIso = getTodayIso();
       const upcomingDays = [];
       Object.values(scheduleData).forEach(w => w.forEach(d => {
-        if (d.iso >= todayIso && upcomingDays.length < 42) upcomingDays.push(d);
+        if (d.iso >= todayIso) upcomingDays.push(d);
       }));
+      upcomingDays.sort((a, b) => a.iso.localeCompare(b.iso));
+      const upcomingWindow = upcomingDays.slice(0, 42);
 
-      const sysPrompt = `You are an elite MTB/Gravel cycling coach. Athlete: Training for Unbound 100 & Iceman Cometh, indoor FTP ~250W, 2x full-body lifting.
+      const sysPrompt = `You are an elite MTB/Gravel cycling coach. Athlete: Training for Unbound 100 & Iceman Cometh, FTP ~260-270W, 2x full-body lifting.
 Today's Date: ${todayIso}
 Today's Garmin Vitals: Sleep ${vitals.sleep_hrs}h (Score ${vitals.sleep_score}), RHR ${vitals.rhr} bpm, HRV ${vitals.hrv_status} (${vitals.hrv_avg}ms).
 Intervals.icu Load: CTL ${intervalsLatest.ctl}, ATL ${intervalsLatest.atl}, Form ${intervalsLatest.tsb}.
@@ -1934,7 +1944,7 @@ ${changesSummary}
 Current Week ${currentWeek} Schedule:
 ${current.map(i => `${i.iso} (${i.day}): ${i.title} | type=${i.type} | duration=${i.duration} | pwr=${i.pwr}${isIsoLocked(i.iso) ? " [LOCKED]" : ""}`).join("\n")}
 Upcoming 6-Week Window:
-${upcomingDays.map(i => `${i.iso} (${i.day}): ${i.title} | type=${i.type} | duration=${i.duration}${isIsoLocked(i.iso) ? " [LOCKED]" : ""}`).join("\n")}
+${upcomingWindow.map(i => `${i.iso} (${i.day}): ${i.title} | type=${i.type} | duration=${i.duration}${isIsoLocked(i.iso) ? " [LOCKED]" : ""}`).join("\n")}
 
 Instructions:
 - Never modify any day marked [LOCKED].
@@ -1988,10 +1998,10 @@ Use "type": "endurance" | "intervals" | "long" | "gym" | "rest". Set "zwo_xml": 
                 <input type="checkbox" data-adj-idx="${idx}" class="adj-approve-cb mt-0.5 rounded bg-slate-900 border-slate-600 text-blue-500 focus:ring-blue-500" ${adj._approved ? "checked" : ""}/>
                 <div class="flex-1 min-w-0">
                   <div class="flex flex-wrap items-center justify-between gap-1.5 font-bold text-slate-200">
-                    <span class="flex items-center gap-1.5">${adj.iso}: ${adj.title} ${badge}</span>
-                    <span class="text-blue-400 font-mono">${adj.duration || "0 min"}${adj.pwr && adj.pwr !== "N/A" ? " • " + adj.pwr : ""}</span>
+                    <span class="flex items-center gap-1.5">${escapeHtml(adj.iso)}: ${escapeHtml(adj.title)} ${badge}</span>
+                    <span class="text-blue-400 font-mono">${escapeHtml(adj.duration || "0 min")}${adj.pwr && adj.pwr !== "N/A" ? " • " + escapeHtml(adj.pwr) : ""}</span>
                   </div>
-                  <p class="text-slate-400 mt-0.5">${adj.reason || ""}</p>
+                  <p class="text-slate-400 mt-0.5">${escapeHtml(adj.reason || "")}</p>
                 </div>
               </div>
             </label>`;
@@ -2235,24 +2245,26 @@ Use "type": "endurance" | "intervals" | "long" | "gym" | "rest". Set "zwo_xml": 
       };
     }
 
-    const BLOCK1_ISO = [
-      "2026-11-23","2026-11-24","2026-11-25","2026-11-26","2026-11-27","2026-11-28","2026-11-29",
-      "2026-11-30","2026-12-01","2026-12-02","2026-12-03","2026-12-04","2026-12-05","2026-12-06",
-      "2026-12-07","2026-12-08","2026-12-09","2026-12-10","2026-12-11","2026-12-12","2026-12-13",
-      "2026-12-14","2026-12-15","2026-12-16","2026-12-17","2026-12-18","2026-12-19","2026-12-20"
-    ];
     let manualChecks = JSON.parse(localStorage.getItem("athlete_consistency_checks") || '{"2026-11-29":true}');
 
     function renderConsistencyGrid() {
       const grid = document.getElementById("consistencyGrid");
       const badge = document.getElementById("streakBadge");
       grid.innerHTML = "";
-      const todayIso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
-      let todayIdx = BLOCK1_ISO.indexOf(todayIso);
-      if (todayIdx === -1) todayIdx = 10;
+      const todayIso = getTodayIso();
+      const activeWeekNum = Math.max(1, parseInt(detectCurrentWeek(), 10) || 1);
+      const blockStartWeek = Math.floor((activeWeekNum - 1) / 4) * 4 + 1;
+      const blockIsos = [];
+      for (let w = blockStartWeek; w < blockStartWeek + 4; w++) {
+        (scheduleData[String(w)] || []).forEach(d => blockIsos.push(d.iso));
+      }
+      if (blockIsos.length === 0) return;
+
+      let todayIdx = blockIsos.indexOf(todayIso);
+      if (todayIdx === -1) todayIdx = todayIso > blockIsos[blockIsos.length - 1] ? blockIsos.length - 1 : 0;
 
       let checkedCount = 0;
-      BLOCK1_ISO.forEach((iso, idx) => {
+      blockIsos.forEach((iso, idx) => {
         const isDone = completedDatesSet.has(iso) || !!manualChecks[iso];
         if (isDone) checkedCount++;
         const isToday = iso === todayIso;
@@ -2274,12 +2286,12 @@ Use "type": "endurance" | "intervals" | "long" | "gym" | "rest". Set "zwo_xml": 
       });
 
       let streak = 0;
-      let sIdx = (completedDatesSet.has(BLOCK1_ISO[todayIdx]) || manualChecks[BLOCK1_ISO[todayIdx]]) ? todayIdx : todayIdx - 1;
-      while (sIdx >= 0 && (completedDatesSet.has(BLOCK1_ISO[sIdx]) || manualChecks[BLOCK1_ISO[sIdx]])) {
+      let sIdx = (completedDatesSet.has(blockIsos[todayIdx]) || manualChecks[blockIsos[todayIdx]]) ? todayIdx : todayIdx - 1;
+      while (sIdx >= 0 && (completedDatesSet.has(blockIsos[sIdx]) || manualChecks[blockIsos[sIdx]])) {
         streak++; sIdx--;
       }
       const pct = Math.min(100, Math.round((checkedCount / Math.max(1, todayIdx + 1)) * 100));
-      badge.textContent = `${streak} Day Streak • ${pct}%`;
+      badge.textContent = `Block ${Math.floor((activeWeekNum - 1) / 4) + 1} • ${streak}d Streak • ${pct}%`;
     }
   </script>
 </body>

@@ -21,13 +21,24 @@ export function escXml(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+export const ATHLETE_FTP = 270;
+
+export function normalizePowerLabel(pwr, ftp = ATHLETE_FTP) {
+  if (!pwr || pwr === "N/A" || pwr === "0W") return pwr;
+  return String(pwr).replace(/(\d+)\s*W\s*\((\d+)%\)/i, (_, _w, pct) => {
+    const p = parseInt(pct, 10);
+    return `${Math.round((ftp * p) / 100)}W (${p}%)`;
+  });
+}
+
 export function estimateBurn(item) {
   if (!item || item.type === "rest" || item.type === "gym") return item?.burn || "0 kcal";
   if (item.burn && item.burn !== "0 kcal") return item.burn;
   const mins = parseInt(item.duration, 10) || 0;
   if (mins <= 0) return "0 kcal";
-  const wattsMatch = String(item.pwr || "").match(/(\d+)\s*W/i);
-  const watts = wattsMatch ? parseInt(wattsMatch[1], 10) : (item.type === "intervals" ? 215 : 170);
+  const normPwr = normalizePowerLabel(item.pwr);
+  const wattsMatch = String(normPwr || "").match(/(\d+)\s*W/i);
+  const watts = wattsMatch ? parseInt(wattsMatch[1], 10) : (item.type === "intervals" ? 230 : 180);
   return `${Math.round((watts * mins * 60 / 1000) * 1.04).toLocaleString()} kcal`;
 }
 
@@ -146,7 +157,7 @@ export function getWorkoutBarsSpec(item) {
   if (!item || item.type === "rest") return { kind: "rest" };
   if (item.type === "gym") return { kind: "gym" };
   if (item.type === "endurance" || item.type === "long") {
-    return { kind: "steady", tw: "bg-blue-500", hex: "#3b82f6", label: `${item.duration} Steady Zone 2 (${item.pwr}) • Blue Z2 Base` };
+    return { kind: "steady", tw: "bg-blue-500", hex: "#3b82f6", label: `${item.duration} Steady Zone 2 (${normalizePowerLabel(item.pwr)}) • Blue Z2 Base` };
   }
 
   const tl = (item.title || "").toLowerCase();
@@ -157,6 +168,22 @@ export function getWorkoutBarsSpec(item) {
         label: "10m Z3", tw: "bg-green-500", hex: "#22c55e", textHex: "#ffffff",
         spikeTw: "bg-red-500", spikeHex: "#ef4444", spikeLabel: "30s"
       }))
+    };
+  }
+  if (tl.includes("vo2") || tl.includes("micro") || tl.includes("burst")) {
+    return {
+      kind: "blocks", gapLabel: "2m Z1",
+      blocks: Array.from({ length: 4 }, () => ({ label: "VO2 115%", tw: "bg-red-500", hex: "#ef4444", textHex: "#ffffff" }))
+    };
+  }
+  if (tl.includes("pyramid")) {
+    return {
+      kind: "blocks", gapLabel: "3m Z1",
+      blocks: [
+        { label: "5m @ 95%", tw: "bg-orange-500", hex: "#f97316", textHex: "#000000" },
+        { label: "8m @ 100%", tw: "bg-red-500", hex: "#ef4444", textHex: "#ffffff" },
+        { label: "5m @ 95%", tw: "bg-orange-500", hex: "#f97316", textHex: "#000000" }
+      ]
     };
   }
   if (tl.includes("opener")) {

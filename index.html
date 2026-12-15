@@ -340,7 +340,7 @@
   <script type="module">
     import { b64ToBytes, bytesToB64, encryptPayload, decryptPayload } from "./js/crypto.js";
     import {
-      getNow, getTodayIso, escapeHtml, estimateBurn, estimateTss,
+      getNow, getTodayIso, escapeHtml, normalizePowerLabel, estimateBurn, estimateTss,
       computeFutureFormMap, getWorkoutZwoXml, getWorkoutBarsSpec
     } from "./js/workout.js";
     import { DEFAULT_WEEKS, TYPE_COLORS, SUNDAY_PRESETS, TRAILS_DB } from "./js/data.js";
@@ -1088,7 +1088,7 @@
       document.getElementById("modalTitle").textContent = item.title;
       document.getElementById("modalSubtitle").textContent = item.desc;
       document.getElementById("modalDuration").textContent = item.duration;
-      document.getElementById("modalPower").textContent = item.pwr !== "N/A" ? item.pwr : "Strength";
+      document.getElementById("modalPower").textContent = item.pwr !== "N/A" ? normalizePowerLabel(item.pwr) : "Strength";
       document.getElementById("modalCadence").textContent = item.cad === "N/A" ? "Controlled" : (isRide && (!item.cad || item.cad === "0 rpm")) ? "85 rpm" : item.cad;
       document.getElementById("modalBurn").textContent = estimateBurn(item);
       const isStalePlaceholder =
@@ -1317,7 +1317,7 @@
           pillHtml = `
             <div class="month-pill mt-1 p-1.5 rounded-lg border text-[10px] leading-tight ${isLocked ? "cursor-pointer opacity-90" : "cursor-grab active:cursor-grabbing"} ${pCol}">
               <div class="font-bold truncate">${item.title}</div>
-              <div class="font-mono text-[9px] opacity-80 mt-0.5">${item.duration}${item.pwr !== 'N/A' ? ' • ' + item.pwr : ''}</div>
+              <div class="font-mono text-[9px] opacity-80 mt-0.5">${item.duration}${item.pwr !== 'N/A' ? ' • ' + normalizePowerLabel(item.pwr) : ''}</div>
               ${getMiniBarHtml(item, true)}
               ${buildSundayPickerHtml(item, true)}
             </div>`;

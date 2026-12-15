@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  escapeHtml, estimateBurn, estimateTss, computeFutureFormMap,
+  escapeHtml, normalizePowerLabel, estimateBurn, estimateTss, computeFutureFormMap,
   buildSaddleSaverBlocks, getWorkoutZwoXml, getWorkoutBarsSpec
 } from "../js/workout.js";
 import { encryptPayload, decryptPayload } from "../js/crypto.js";
@@ -24,9 +24,15 @@ test("estimateTss scores rest/gym at 0 and cycling workouts accurately", () => {
   assert.equal(estimateTss({ type: "endurance", duration: "90 min", title: "Zone 2 Base" }), 69);
 });
 
+test("normalizePowerLabel scales %FTP labels to 270W FTP", () => {
+  assert.equal(normalizePowerLabel("235W (94%)"), "254W (94%)");
+  assert.equal(normalizePowerLabel("175W (70%)"), "189W (70%)");
+  assert.equal(normalizePowerLabel("N/A"), "N/A");
+});
+
 test("estimateBurn computes kcal for rides missing burn", () => {
   assert.equal(estimateBurn({ type: "rest", burn: "0 kcal" }), "0 kcal");
-  assert.equal(estimateBurn({ type: "endurance", duration: "60 min", pwr: "175W (70%)", burn: "0 kcal" }), "655 kcal");
+  assert.equal(estimateBurn({ type: "endurance", duration: "60 min", pwr: "175W (70%)", burn: "0 kcal" }), "708 kcal");
   assert.equal(estimateBurn({ type: "long", duration: "120 min", pwr: "170W", burn: "1,220 kcal" }), "1,220 kcal");
 });
 
@@ -65,6 +71,14 @@ test("getWorkoutBarsSpec matches Sweet Spot, Openers, and Surges", () => {
 
   const surge = getWorkoutBarsSpec({ type: "intervals", title: "Tempo Surges", duration: "60 min" });
   assert.equal(surge.kind, "surge");
+
+  const vo2 = getWorkoutBarsSpec({ type: "intervals", title: "VO2 Max Micro-Bursts", duration: "55 min" });
+  assert.equal(vo2.blocks.length, 4);
+  assert.equal(vo2.blocks[0].tw, "bg-red-500");
+
+  const pyr = getWorkoutBarsSpec({ type: "intervals", title: "Threshold Pyramids", duration: "60 min" });
+  assert.equal(pyr.blocks.length, 3);
+  assert.equal(pyr.blocks[1].label, "8m @ 100%");
 });
 
 test("WebCrypto encryptPayload/decryptPayload round-trips cleanly", async () => {

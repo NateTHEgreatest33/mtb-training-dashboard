@@ -87,9 +87,20 @@ test("getWorkoutBarsSpec matches Sweet Spot, Openers, and Surges", () => {
     zwo_xml: `<workout_file><workout><Warmup Duration="600" PowerLow="0.5" PowerHigh="0.7"/><IntervalsT Repeat="4" OnDuration="30" OnPower="1.20" OffDuration="30" OffPower="0.55"/><Cooldown Duration="600" PowerLow="0.6" PowerHigh="0.4"/></workout></workout_file>`
   });
   assert.equal(zwoCustom.kind, "blocks");
-  assert.equal(zwoCustom.blocks.length, 4);
+  assert.equal(zwoCustom.explicitRest, true);
+  assert.equal(zwoCustom.blocks.filter(b => !b.isRest).length, 4);
+  assert.equal(zwoCustom.blocks.filter(b => b.isRest).length, 3);
   assert.equal(zwoCustom.blocks[0].label, "30s @ 120%");
   assert.equal(zwoCustom.blocks[0].tw, "bg-red-500");
+
+  const ouBackToBack = getWorkoutBarsSpec({
+    type: "intervals",
+    title: "Over-Unders",
+    duration: "60 min",
+    zwo_xml: `<workout_file><workout><SteadyState Duration="300" Power="0.88"/><SteadyState Duration="120" Power="1.02"/></workout></workout_file>`
+  });
+  assert.equal(ouBackToBack.blocks.length, 2);
+  assert.equal(ouBackToBack.blocks.some(b => b.isRest), false);
 });
 
 test("WebCrypto encryptPayload/decryptPayload round-trips cleanly", async () => {

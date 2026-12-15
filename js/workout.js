@@ -176,20 +176,34 @@ export function parseZwoToSpec(zwoXml, item = {}) {
       const repeat = Math.min(6, Math.max(1, Math.round(attrNum("Repeat", 1))));
       const onSecs = attrNum("OnDuration", 60);
       const onPct = Math.round(attrNum("OnPower", 1.0) * 100);
+      const offSecs = attrNum("OffDuration", 0);
+      const offPct = Math.round(attrNum("OffPower", 0.55) * 100);
       const col = zoneColorsForPct(onPct);
       const durLbl = onSecs >= 60 ? `${Math.round(onSecs / 60)}m` : `${Math.round(onSecs)}s`;
       for (let i = 0; i < repeat; i++) {
         blocks.push({ label: `${durLbl} @ ${onPct}%`, ...col });
+        if (offSecs > 0 && i < repeat - 1) {
+          const offLbl = offSecs >= 60 ? `${Math.round(offSecs / 60)}m` : `${Math.round(offSecs)}s`;
+          if (offPct < 62) {
+            blocks.push({ isRest: true, label: `${offLbl} Z1` });
+          } else {
+            blocks.push({ label: `${offLbl} @ ${offPct}%`, ...zoneColorsForPct(offPct) });
+          }
+        }
       }
     } else {
       const secs = attrNum("Duration", 0);
       const pct = Math.round(attrNum("Power", 0.65) * 100);
-      if (pct < 62 && secs <= 360) continue; // recovery spin gap
-      const col = zoneColorsForPct(pct);
       const durLbl = secs >= 60 ? `${Math.round(secs / 60)}m` : `${Math.round(secs)}s`;
+      if (pct < 62 && secs <= 600) {
+        if (blocks.length > 0) blocks.push({ isRest: true, label: `${durLbl} Z1` });
+        continue;
+      }
+      const col = zoneColorsForPct(pct);
       blocks.push({ label: `${durLbl} @ ${pct}%`, ...col });
     }
   }
+  while (blocks.length && blocks[blocks.length - 1].isRest) blocks.pop();
   if (blocks.length === 0) return null;
   if (blocks.length === 1 && item.type !== "intervals") {
     return {
@@ -199,8 +213,8 @@ export function parseZwoToSpec(zwoXml, item = {}) {
       label: `${item.duration || ""} Steady (${normalizePowerLabel(item.pwr) || blocks[0].label})`.trim()
     };
   }
-  const capped = blocks.length > 6 ? blocks.slice(0, 6) : blocks;
-  return { kind: "blocks", gapLabel: "Z1", blocks: capped };
+  const capped = blocks.length > 9 ? blocks.slice(0, 9) : blocks;
+  return { kind: "blocks", explicitRest: true, blocks: capped };
 }
 
 export function getWorkoutBarsSpec(item) {

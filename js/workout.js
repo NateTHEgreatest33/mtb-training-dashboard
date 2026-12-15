@@ -153,9 +153,63 @@ export function getWorkoutZwoXml(item) {
   return `<workout_file><author>Antigravity</author><name>${escXml(title)}</name><description>${escXml(item.desc || "")}</description><sportType>bike</sportType><workout>${blocks}</workout></workout_file>`;
 }
 
+function zoneColorsForPct(pct) {
+  if (pct >= 96) return { tw: "bg-red-500", hex: "#ef4444", textHex: "#ffffff" };
+  if (pct >= 88) return { tw: "bg-yellow-500", hex: "#eab308", textHex: "#000000" };
+  if (pct >= 76) return { tw: "bg-green-500", hex: "#22c55e", textHex: "#ffffff" };
+  return { tw: "bg-blue-500", hex: "#3b82f6", textHex: "#ffffff" };
+}
+
+export function parseZwoToSpec(zwoXml, item = {}) {
+  if (!zwoXml || typeof zwoXml !== "string") return null;
+  const tagRegex = /<(SteadyState|IntervalsT)\s+([^>]+?)\/?>(?:<\/\1>)?/gi;
+  const blocks = [];
+  let match;
+  while ((match = tagRegex.exec(zwoXml)) !== null) {
+    const tag = match[1];
+    const attrs = match[2];
+    const attrNum = (name, def = 0) => {
+      const m = attrs.match(new RegExp(`${name}=["']([\\d.]+)["']`, "i"));
+      return m ? parseFloat(m[1]) : def;
+    };
+    if (tag.toLowerCase() === "intervalst") {
+      const repeat = Math.min(6, Math.max(1, Math.round(attrNum("Repeat", 1))));
+      const onSecs = attrNum("OnDuration", 60);
+      const onPct = Math.round(attrNum("OnPower", 1.0) * 100);
+      const col = zoneColorsForPct(onPct);
+      const durLbl = onSecs >= 60 ? `${Math.round(onSecs / 60)}m` : `${Math.round(onSecs)}s`;
+      for (let i = 0; i < repeat; i++) {
+        blocks.push({ label: `${durLbl} @ ${onPct}%`, ...col });
+      }
+    } else {
+      const secs = attrNum("Duration", 0);
+      const pct = Math.round(attrNum("Power", 0.65) * 100);
+      if (pct < 62 && secs <= 360) continue; // recovery spin gap
+      const col = zoneColorsForPct(pct);
+      const durLbl = secs >= 60 ? `${Math.round(secs / 60)}m` : `${Math.round(secs)}s`;
+      blocks.push({ label: `${durLbl} @ ${pct}%`, ...col });
+    }
+  }
+  if (blocks.length === 0) return null;
+  if (blocks.length === 1 && item.type !== "intervals") {
+    return {
+      kind: "steady",
+      tw: blocks[0].tw,
+      hex: blocks[0].hex,
+      label: `${item.duration || ""} Steady (${normalizePowerLabel(item.pwr) || blocks[0].label})`.trim()
+    };
+  }
+  const capped = blocks.length > 6 ? blocks.slice(0, 6) : blocks;
+  return { kind: "blocks", gapLabel: "Z1", blocks: capped };
+}
+
 export function getWorkoutBarsSpec(item) {
   if (!item || item.type === "rest") return { kind: "rest" };
   if (item.type === "gym") return { kind: "gym" };
+  if (item.zwo_xml) {
+    const parsed = parseZwoToSpec(item.zwo_xml, item);
+    if (parsed) return parsed;
+  }
   if (item.type === "endurance" || item.type === "long") {
     return { kind: "steady", tw: "bg-blue-500", hex: "#3b82f6", label: `${item.duration} Steady Zone 2 (${normalizePowerLabel(item.pwr)}) • Blue Z2 Base` };
   }

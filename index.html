@@ -942,10 +942,12 @@
         const resp = await fetch(`https://intervals.icu/api/v1/athlete/0/events?oldest=${todayIso}&newest=${endIso}`, { headers, cache: "no-store" });
         if (!resp.ok) return { cleaned, updated };
         const events = await resp.json();
+        const existingByIso = {};
         const tasks = [];
         for (const ev of (events || [])) {
           if (ev.category !== "WORKOUT" || !(ev.external_id || "").startsWith("antigravity_")) continue;
           const evIso = (ev.start_date_local || "").slice(0, 10);
+          existingByIso[evIso] = ev;
           const plan = byIso[evIso];
           if (!plan) continue;
           if (plan.type === "rest" || plan.type === "gym") {
@@ -958,6 +960,14 @@
             }
           }
         }
+        // Also push any unlocked cycling workout in the next 14 days that is missing from Intervals.icu
+        const pushEndD = new Date(getNow().getTime() + 14 * 86400000);
+        const pushEndIso = `${pushEndD.getFullYear()}-${String(pushEndD.getMonth()+1).padStart(2,'0')}-${String(pushEndD.getDate()).padStart(2,'0')}`;
+        Object.values(byIso).forEach(plan => {
+          if (plan.iso >= todayIso && plan.iso <= pushEndIso && !existingByIso[plan.iso] && getWorkoutZwoXml(plan)) {
+            tasks.push(pushSundayWorkoutToIntervals(plan).then(() => { updated++; }));
+          }
+        });
         await Promise.all(tasks);
       } catch (err) {
         console.warn("Intervals reconcile failed:", err);

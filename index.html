@@ -766,18 +766,18 @@
       const ghHeaders = { "Authorization": `Bearer ${ghPat}`, "Accept": "application/vnd.github+json", "Content-Type": "application/json" };
       try {
         let sha = null;
-        const getResp = await fetch(`${apiUrl}?t=${Date.now()}`, { headers: ghHeaders, cache: "no-store" });
+        const getResp = await fetch(`${apiUrl}?ref=data&t=${Date.now()}`, { headers: ghHeaders, cache: "no-store" });
         if (getResp.ok) {
           const meta = await getResp.json();
           sha = meta.sha;
         }
         const encObj = await encryptPayload({ schedule: scheduleData, baseline: baselineSchedule, baseline_ts: baselineTs, updated_at: updatedAt }, CURRENT_PASSWORD);
         const contentB64 = bytesToB64(new TextEncoder().encode(JSON.stringify(encObj, null, 2)));
-        const body = { message: "sync: update encrypted training schedule", content: contentB64 };
+        const body = { message: "sync: update encrypted training schedule", content: contentB64, branch: "data" };
         if (sha) body.sha = sha;
         const putResp = await fetch(apiUrl, { method: "PUT", headers: ghHeaders, body: JSON.stringify(body) });
         if (putResp.status === 409) {
-          const retryMeta = await (await fetch(`${apiUrl}?t=${Date.now()}`, { headers: ghHeaders })).json();
+          const retryMeta = await (await fetch(`${apiUrl}?ref=data&t=${Date.now()}`, { headers: ghHeaders, cache: "no-store" })).json();
           if (retryMeta?.sha) body.sha = retryMeta.sha;
           const retryPut = await fetch(apiUrl, { method: "PUT", headers: ghHeaders, body: JSON.stringify(body) });
           if (retryPut.ok) {
@@ -800,7 +800,7 @@
     async function pullCloudSchedule() {
       const ghPat = LIVE_TELEMETRY?.keys?.github_pat;
       if (!ghPat || !CURRENT_PASSWORD) return;
-      const apiUrl = `https://api.github.com/repos/NateTHEgreatest33/mtb-training-dashboard/contents/schedule.enc.json?t=${Date.now()}`;
+      const apiUrl = `https://api.github.com/repos/NateTHEgreatest33/mtb-training-dashboard/contents/schedule.enc.json?ref=data&t=${Date.now()}`;
       try {
         const resp = await fetch(apiUrl, { headers: { "Authorization": `Bearer ${ghPat}`, "Accept": "application/vnd.github+json" }, cache: "no-store" });
         if (resp.status === 404) {

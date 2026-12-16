@@ -341,7 +341,7 @@
     import { b64ToBytes, bytesToB64, encryptPayload, decryptPayload } from "./js/crypto.js";
     import {
       getNow, getTodayIso, escapeHtml, normalizePowerLabel, estimateBurn, estimateTss,
-      computeFutureFormMap, getWorkoutZwoXml, getWorkoutBarsSpec
+      computeFutureFormMap, computeBlockConsistency, getWorkoutZwoXml, getWorkoutBarsSpec
     } from "./js/workout.js";
     import { DEFAULT_WEEKS, TYPE_COLORS, SUNDAY_PRESETS, TRAILS_DB } from "./js/data.js";
 
@@ -1866,44 +1866,35 @@ Use "type": "endurance" | "intervals" | "long" | "gym" | "rest". Set "zwo_xml": 
       const todayIso = getTodayIso();
       const activeWeekNum = Math.max(1, parseInt(detectCurrentWeek(), 10) || 1);
       const blockStartWeek = Math.floor((activeWeekNum - 1) / 4) * 4 + 1;
-      const blockIsos = [];
+      const blockDays = [];
       for (let w = blockStartWeek; w < blockStartWeek + 4; w++) {
-        (scheduleData[String(w)] || []).forEach(d => blockIsos.push(d.iso));
+        (scheduleData[String(w)] || []).forEach(d => blockDays.push(d));
       }
-      if (blockIsos.length === 0) return;
+      if (blockDays.length === 0) return;
 
-      let todayIdx = blockIsos.indexOf(todayIso);
-      if (todayIdx === -1) todayIdx = todayIso > blockIsos[blockIsos.length - 1] ? blockIsos.length - 1 : 0;
-
-      let checkedCount = 0;
-      blockIsos.forEach((iso, idx) => {
-        const isDone = completedDatesSet.has(iso) || !!manualChecks[iso];
-        if (isDone) checkedCount++;
-        const isToday = iso === todayIso;
+      const { cells, streak, pct, saverUsedIso } = computeBlockConsistency(blockDays, completedDatesSet, manualChecks, todayIso);
+      cells.forEach(c => {
         const cell = document.createElement("button");
-        cell.title = iso;
+        cell.title = c.isSaved ? `${c.iso} (Streak Saver 🛡️)` : c.rest ? `${c.iso} (Planned Rest)` : c.iso;
         cell.className = `h-7 rounded-md text-[10px] font-mono font-bold transition flex items-center justify-center cursor-pointer border ${
-          isDone ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-400"
-          : isToday ? "bg-blue-500/15 border-blue-500 text-blue-400 animate-pulse"
-          : idx < todayIdx ? "bg-red-500/10 border-red-500/30 text-red-400"
+          c.done ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-400"
+          : c.isSaved ? "bg-cyan-500/15 border-cyan-400/50 text-cyan-300"
+          : c.rest && !c.isFuture ? "bg-slate-800/70 border-slate-700 text-slate-300"
+          : c.isToday ? "bg-blue-500/15 border-blue-500 text-blue-400 animate-pulse"
+          : c.isPast ? "bg-red-500/10 border-red-500/30 text-red-400"
           : "bg-slate-900 border-slate-800 text-slate-500 opacity-60"
         }`;
-        cell.innerHTML = isDone ? "✓" : iso.slice(8);
+        cell.innerHTML = c.done ? "✓" : c.isSaved ? "🛡️" : c.rest && !c.isFuture ? "💤" : c.iso.slice(8);
         cell.addEventListener("click", () => {
-          manualChecks[iso] = !isDone;
+          manualChecks[c.iso] = !c.done;
           localStorage.setItem("athlete_consistency_checks", JSON.stringify(manualChecks));
           renderConsistencyGrid();
         });
         grid.appendChild(cell);
       });
 
-      let streak = 0;
-      let sIdx = (completedDatesSet.has(blockIsos[todayIdx]) || manualChecks[blockIsos[todayIdx]]) ? todayIdx : todayIdx - 1;
-      while (sIdx >= 0 && (completedDatesSet.has(blockIsos[sIdx]) || manualChecks[blockIsos[sIdx]])) {
-        streak++; sIdx--;
-      }
-      const pct = Math.min(100, Math.round((checkedCount / Math.max(1, todayIdx + 1)) * 100));
-      badge.textContent = `Block ${Math.floor((activeWeekNum - 1) / 4) + 1} • ${streak}d Streak • ${pct}%`;
+      const saverTag = saverUsedIso ? "🛡️ Used" : "🛡️ 1 Ready";
+      badge.textContent = `Block ${Math.floor((activeWeekNum - 1) / 4) + 1} • ${streak}d Streak • ${pct}% • ${saverTag}`;
     }
   </script>
 </body>

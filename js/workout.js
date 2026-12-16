@@ -217,6 +217,59 @@ export function parseZwoToSpec(zwoXml, item = {}) {
   return { kind: "blocks", explicitRest: true, blocks: capped };
 }
 
+export function computeBlockConsistency(blockDays, completedDatesSet, manualChecks, todayIso = getTodayIso()) {
+  if (!blockDays || blockDays.length === 0) {
+    return { cells: [], streak: 0, pct: 100, saverUsedIso: null };
+  }
+  let todayIdx = blockDays.findIndex(d => d.iso === todayIso);
+  if (todayIdx === -1) todayIdx = todayIso > blockDays[blockDays.length - 1].iso ? blockDays.length - 1 : 0;
+
+  // Determine which single missed past workout day (if any) uses the 1-per-block Streak Saver,
+  // walking backwards from today (or yesterday if today is not yet completed).
+  const isDoneAt = (idx) => {
+    const d = blockDays[idx];
+    return Boolean(completedDatesSet.has(d.iso) || manualChecks[d.iso]);
+  };
+  const isRestAt = (idx) => blockDays[idx]?.type === "rest";
+
+  let startIdx = isDoneAt(todayIdx) || isRestAt(todayIdx) ? todayIdx : todayIdx - 1;
+  let saverUsedIso = null;
+  let streak = 0;
+  for (let i = startIdx; i >= 0; i--) {
+    if (isDoneAt(i)) {
+      streak++;
+    } else if (isRestAt(i)) {
+      // Planned rest days never break streak or consume the Streak Saver
+      continue;
+    } else if (!saverUsedIso) {
+      saverUsedIso = blockDays[i].iso;
+      // Streak Saver bridges 1 missed workout day per 4-week block
+    } else {
+      break;
+    }
+  }
+
+  let eligibleCount = 0;
+  let earnedCount = 0;
+  const cells = blockDays.map((d, idx) => {
+    const done = isDoneAt(idx);
+    const rest = isRestAt(idx);
+    const isToday = d.iso === todayIso;
+    const isFuture = idx > todayIdx;
+    const isSaved = d.iso === saverUsedIso;
+
+    // Adherence % excludes planned rest days, future days, and uncompleted "today"
+    if (!isFuture && !rest && (!isToday || done)) {
+      eligibleCount++;
+      if (done || isSaved) earnedCount++;
+    }
+    return { iso: d.iso, done, rest, isToday, isPast: idx < todayIdx, isFuture, isSaved };
+  });
+
+  const pct = eligibleCount > 0 ? Math.min(100, Math.round((earnedCount / eligibleCount) * 100)) : 100;
+  return { cells, streak, pct, saverUsedIso };
+}
+
 export function getWorkoutBarsSpec(item) {
   if (!item || item.type === "rest") return { kind: "rest" };
   if (item.type === "gym") return { kind: "gym" };

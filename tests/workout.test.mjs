@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   escapeHtml, normalizePowerLabel, estimateBurn, estimateTss, computeFutureFormMap,
-  buildSaddleSaverBlocks, getWorkoutZwoXml, getWorkoutBarsSpec
+  computeBlockConsistency, buildSaddleSaverBlocks, getWorkoutZwoXml, getWorkoutBarsSpec
 } from "../js/workout.js";
 import { encryptPayload, decryptPayload } from "../js/crypto.js";
 import { DEFAULT_WEEKS } from "../js/data.js";
@@ -101,6 +101,21 @@ test("getWorkoutBarsSpec matches Sweet Spot, Openers, and Surges", () => {
   });
   assert.equal(ouBackToBack.blocks.length, 2);
   assert.equal(ouBackToBack.blocks.some(b => b.isRest), false);
+});
+
+test("computeBlockConsistency handles planned rest days, uncompleted today, and 1 Streak Saver", () => {
+  const days = [
+    { iso: "2026-12-11", type: "gym" },
+    { iso: "2026-12-12", type: "endurance" }, // missed -> uses Streak Saver
+    { iso: "2026-12-13", type: "rest" },      // planned rest -> doesn't hurt streak or %
+    { iso: "2026-12-14", type: "gym" },
+    { iso: "2026-12-15", type: "intervals" }  // today, not done yet -> shouldn't drop % below 100%
+  ];
+  const done = new Set(["2026-12-11", "2026-12-14"]);
+  const res = computeBlockConsistency(days, done, {}, "2026-12-15");
+  assert.equal(res.saverUsedIso, "2026-12-12");
+  assert.equal(res.streak, 2); // 12-14 + 12-11 bridged by rest + 1 Streak Saver
+  assert.equal(res.pct, 100);
 });
 
 test("WebCrypto encryptPayload/decryptPayload round-trips cleanly", async () => {

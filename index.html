@@ -340,7 +340,8 @@
   <script type="module">
     import { b64ToBytes, bytesToB64, encryptPayload, decryptPayload } from "./js/crypto.js";
     import {
-      getNow, getTodayIso, escapeHtml, normalizePowerLabel, estimateBurn, estimateTss,
+      getNow, getTodayIso, escapeHtml, normalizePowerLabel, getZwoDurationMinutes,
+      getEffectiveDurationMins, estimateBurn, estimateTss,
       computeFutureFormMap, computeBlockConsistency, getWorkoutZwoXml, getWorkoutBarsSpec
     } from "./js/workout.js";
     import { DEFAULT_WEEKS, TYPE_COLORS, SUNDAY_PRESETS, TRAILS_DB } from "./js/data.js";
@@ -646,11 +647,11 @@
       const week = scheduleData[currentWeek] || [];
       let totalMins = 0, totalLifts = 0, totalCals = 0, totalTss = 0;
       week.forEach(w => {
-        const mins = parseInt(w.duration) || 0;
+        const mins = getEffectiveDurationMins(w);
         if (w.type === "gym") totalLifts++;
         else totalMins += mins;
         totalTss += estimateTss(w);
-        totalCals += parseInt((w.burn || "").replace(/[^0-9]/g, "")) || 0;
+        totalCals += parseInt((estimateBurn(w) || "").replace(/[^0-9]/g, "")) || 0;
       });
       document.getElementById("totalHours").textContent = (totalMins / 60).toFixed(1) + " hrs";
       document.getElementById("totalTss").textContent = "~" + totalTss;
@@ -1069,11 +1070,12 @@
         const hasPicker = hasQuickWorkoutPicker(item);
         const sunPickerHtml = buildSundayPickerHtml(item, false);
 
+        const durStr = item.type === "rest" ? item.duration : `${getEffectiveDurationMins(item)} min`;
         card.innerHTML = `
           <div>
             <div class="flex items-center justify-between gap-1 mb-1.5">
               <span class="px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider uppercase border ${config.badge}">${config.label}</span>
-              <span class="text-[10px] font-mono text-slate-400">${item.duration}</span>
+              <span class="text-[10px] font-mono text-slate-400">${durStr}</span>
             </div>
             <h4 class="text-xs font-bold text-slate-100 group-hover:text-blue-400 transition line-clamp-1">${item.title}</h4>
             ${miniBar}
@@ -1102,9 +1104,10 @@
 
     function openInspector(item) {
       const isRide = item.type !== "rest" && item.type !== "gym";
+      const effMins = getEffectiveDurationMins(item);
       document.getElementById("modalTitle").textContent = item.title;
       document.getElementById("modalSubtitle").textContent = item.desc;
-      document.getElementById("modalDuration").textContent = item.duration;
+      document.getElementById("modalDuration").textContent = item.type === "rest" ? item.duration : `${effMins} min`;
       document.getElementById("modalPower").textContent = item.pwr !== "N/A" ? normalizePowerLabel(item.pwr) : "Strength";
       document.getElementById("modalCadence").textContent = item.cad === "N/A" ? "Controlled" : (isRide && (!item.cad || item.cad === "0 rpm")) ? "85 rpm" : item.cad;
       document.getElementById("modalBurn").textContent = estimateBurn(item);
@@ -1355,7 +1358,7 @@
           pillHtml = `
             <div class="month-pill mt-1 p-1.5 rounded-lg border text-[10px] leading-tight ${isLocked ? "cursor-pointer opacity-90" : "cursor-grab active:cursor-grabbing"} ${pCol}">
               <div class="font-bold truncate">${item.title}</div>
-              <div class="font-mono text-[9px] opacity-80 mt-0.5">${item.duration}${item.pwr !== 'N/A' ? ' • ' + normalizePowerLabel(item.pwr) : ''}</div>
+              <div class="font-mono text-[9px] opacity-80 mt-0.5">${item.type === 'rest' ? item.duration : getEffectiveDurationMins(item) + ' min'}${item.pwr !== 'N/A' ? ' • ' + normalizePowerLabel(item.pwr) : ''}</div>
               ${getMiniBarHtml(item, true)}
               ${buildSundayPickerHtml(item, true)}
             </div>`;
@@ -1665,15 +1668,17 @@ Use "type": "endurance" | "intervals" | "long" | "gym" | "rest". Set "zwo_xml": 
         Object.entries(scheduleData).forEach(([wKey, wList]) => {
           const match = wList.find(x => x.iso === adj.iso);
           if (match) {
+            const zwoXmlFinal = isNonRide ? null : (adj.zwo_xml || getWorkoutZwoXml({ ...match, type: inferredType, title: adj.title, duration: adj.duration }));
+            const zwoMins = zwoXmlFinal ? getZwoDurationMinutes(zwoXmlFinal) : null;
             match.type = inferredType;
             match.title = adj.title;
-            match.duration = adj.duration || (inferredType === "rest" ? "0 min" : "45 min");
+            match.duration = isNonRide ? (adj.duration || (inferredType === "rest" ? "0 min" : "45 min")) : (zwoMins ? `${zwoMins} min` : (adj.duration || "45 min"));
             match.pwr = isNonRide ? (inferredType === "gym" ? "N/A" : "0W") : (adj.pwr || "170W");
             match.cad = isNonRide ? (inferredType === "gym" ? "N/A" : "0 rpm") : (adj.cad || (match.cad === "0 rpm" || match.cad === "N/A" ? "85 rpm" : match.cad));
-            match.burn = isNonRide ? (adj.burn || (inferredType === "gym" ? "310 kcal" : "0 kcal")) : (adj.burn || estimateBurn({ ...match, burn: "0 kcal" }));
             match.file = isNonRide ? null : (adj.file || `adapted_${adj.iso}.zwo`);
             match.desc = adj.reason || match.desc;
-            match.zwo_xml = isNonRide ? null : (adj.zwo_xml || getWorkoutZwoXml(match));
+            match.zwo_xml = zwoXmlFinal;
+            match.burn = isNonRide ? (adj.burn || (inferredType === "gym" ? "310 kcal" : "0 kcal")) : estimateBurn({ ...match, burn: "0 kcal" });
             match.profileType = isNonRide ? null : (inferredType === "intervals" ? "sweetspot" : inferredType === "long" ? "long" : "zone2");
             delete match.tss;
             updatedWeeks.add(wKey);

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  escapeHtml, normalizePowerLabel, estimateBurn, estimateTss, computeFutureFormMap,
+  escapeHtml, normalizePowerLabel, getZwoDurationMinutes, estimateBurn, estimateTss, computeFutureFormMap,
   computeBlockConsistency, buildSaddleSaverBlocks, getWorkoutZwoXml, getWorkoutBarsSpec
 } from "../js/workout.js";
 import { encryptPayload, decryptPayload } from "../js/crypto.js";
@@ -116,6 +116,12 @@ test("computeBlockConsistency handles planned rest days, uncompleted today, and 
   assert.equal(res.saverUsedIso, "2026-12-12");
   assert.equal(res.streak, 2); // 12-14 + 12-11 bridged by rest + 1 Streak Saver
   assert.equal(res.pct, 100);
+});
+
+test("getZwoDurationMinutes computes true ZWO duration overriding Gemini estimates", () => {
+  const zwo47 = `<workout_file><workout><Warmup Duration="600" PowerLow="0.5" PowerHigh="0.7"/><SteadyState Duration="180" Power="0.95"/><SteadyState Duration="300" Power="1.0"/><SteadyState Duration="180" Power="0.95"/><SteadyState Duration="300" Power="0.55"/><SteadyState Duration="180" Power="0.95"/><SteadyState Duration="300" Power="1.0"/><SteadyState Duration="180" Power="0.95"/><Cooldown Duration="600" PowerLow="0.6" PowerHigh="0.4"/></workout></workout_file>`;
+  assert.equal(getZwoDurationMinutes(zwo47), 47);
+  assert.equal(estimateTss({ type: "intervals", title: "Threshold Pyramids", duration: "65 min", zwo_xml: zwo47 }), 61);
 });
 
 test("WebCrypto encryptPayload/decryptPayload round-trips cleanly", async () => {

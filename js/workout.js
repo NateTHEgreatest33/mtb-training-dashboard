@@ -31,10 +31,41 @@ export function normalizePowerLabel(pwr, ftp = ATHLETE_FTP) {
   });
 }
 
+export function getZwoDurationMinutes(zwoXml) {
+  if (!zwoXml || typeof zwoXml !== "string") return null;
+  const tagRegex = /<(Warmup|Cooldown|SteadyState|Ramp|FreeRide|IntervalsT)\s+([^>]+?)\/?>(?:<\/\1>)?/gi;
+  let totalSecs = 0;
+  let match;
+  while ((match = tagRegex.exec(zwoXml)) !== null) {
+    const tag = match[1].toLowerCase();
+    const attrs = match[2];
+    const attrNum = (name, def = 0) => {
+      const m = attrs.match(new RegExp(`${name}=["']([\\d.]+)["']`, "i"));
+      return m ? parseFloat(m[1]) : def;
+    };
+    if (tag === "intervalst") {
+      const rep = attrNum("Repeat", 1);
+      totalSecs += rep * (attrNum("OnDuration", 0) + attrNum("OffDuration", 0));
+    } else {
+      totalSecs += attrNum("Duration", 0);
+    }
+  }
+  return totalSecs > 0 ? Math.round(totalSecs / 60) : null;
+}
+
+export function getEffectiveDurationMins(item) {
+  if (!item) return 0;
+  const zwoMins = item.zwo_xml ? getZwoDurationMinutes(item.zwo_xml) : null;
+  return zwoMins || (parseInt(item.duration, 10) || 0);
+}
+
 export function estimateBurn(item) {
   if (!item || item.type === "rest" || item.type === "gym") return item?.burn || "0 kcal";
-  if (item.burn && item.burn !== "0 kcal") return item.burn;
-  const mins = parseInt(item.duration, 10) || 0;
+  const zwoMins = item.zwo_xml ? getZwoDurationMinutes(item.zwo_xml) : null;
+  const rawMins = parseInt(item.duration, 10) || 0;
+  const durationMismatch = zwoMins && Math.abs(zwoMins - rawMins) > 2;
+  if (item.burn && item.burn !== "0 kcal" && !durationMismatch) return item.burn;
+  const mins = zwoMins || rawMins;
   if (mins <= 0) return "0 kcal";
   const normPwr = normalizePowerLabel(item.pwr);
   const wattsMatch = String(normPwr || "").match(/(\d+)\s*W/i);
@@ -45,7 +76,7 @@ export function estimateBurn(item) {
 export function estimateTss(item) {
   if (typeof item.tss === "number") return item.tss;
   if (item.type === "rest" || item.type === "gym") return 0;
-  const mins = parseInt(item.duration, 10) || 0;
+  const mins = getEffectiveDurationMins(item);
   if (mins <= 0) return 0;
   const t = (item.title || "").toLowerCase();
   if (t.includes("threshold") || t.includes("over-under")) return Math.round((mins / 60) * 78);

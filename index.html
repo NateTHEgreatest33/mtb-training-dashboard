@@ -302,9 +302,9 @@
             <div class="flex items-center gap-1.5">
               <span class="text-[11px] text-slate-400">Model:</span>
               <select id="aiModelSelect" class="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
-                <option value="gemini-2.5-flash">Gemini 2.5 Flash (Default • ~$0.002/run)</option>
+                <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro (Best Coaching • ~$0.01/run)</option>
+                <option value="gemini-3.8-flash">Gemini 3.8 Flash (Fast • ~$0.002/run)</option>
                 <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Cheapest • ~$0.0004/run)</option>
-                <option value="gemini-2.5-pro">Gemini 2.5 Pro (Deepest • ~$0.01/run)</option>
               </select>
             </div>
             <button id="runAiCoachBtn" class="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer transition">
@@ -1484,12 +1484,48 @@
       pushStatusMsg.classList.remove("hidden");
     });
 
+    const legacyModelMap = {
+      "gemini-2.5-flash": "gemini-3.8-flash",
+      "gemini-2.5-flash-lite": "gemini-3.5-flash-lite",
+      "gemini-2.5-pro": "gemini-3.1-pro-preview"
+    };
     const savedAiModel = localStorage.getItem("mtb_ai_model");
-    const mappedAiModel = savedAiModel === "gemini-2.5-flash-lite" ? "gemini-3.5-flash-lite" : savedAiModel;
+    const mappedAiModel = legacyModelMap[savedAiModel] || savedAiModel;
     if (mappedAiModel && [...aiModelSelect.options].some(o => o.value === mappedAiModel)) {
       aiModelSelect.value = mappedAiModel;
     }
     aiModelSelect.addEventListener("change", () => localStorage.setItem("mtb_ai_model", aiModelSelect.value));
+
+    let modelsLoaded = false;
+    async function refreshGeminiModels() {
+      const geminiKey = LIVE_TELEMETRY?.keys?.gemini;
+      if (modelsLoaded || !geminiKey) return;
+      try {
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${geminiKey}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const valid = (data.models || [])
+          .filter(m =>
+            (m.supportedGenerationMethods || []).includes("generateContent") &&
+            /^models\/gemini-(2\.5|3)/.test(m.name || "") &&
+            !/(embedding|tts|imagen|image|audio|live|computer|robotics|aqa)/i.test(m.name || "")
+          )
+          .map(m => ({ id: m.name.replace(/^models\//, ""), label: m.displayName || m.name.replace(/^models\//, "") }))
+          .sort((a, b) => {
+            const score = id => (id.includes("3.1-pro") ? 100 : id.includes("3.8-flash") ? 90 : id.includes("pro") ? 80 : id.includes("3.") ? 70 : 50);
+            return score(b.id) - score(a.id);
+          });
+        if (valid.length > 0) {
+          const prev = legacyModelMap[aiModelSelect.value] || aiModelSelect.value;
+          aiModelSelect.innerHTML = valid.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)} (${escapeHtml(m.id)})</option>`).join("");
+          aiModelSelect.value = valid.some(m => m.id === prev) ? prev : valid[0].id;
+          localStorage.setItem("mtb_ai_model", aiModelSelect.value);
+          modelsLoaded = true;
+        }
+      } catch (err) {
+        console.warn("Could not refresh Gemini model list:", err);
+      }
+    }
 
     document.getElementById("closeResyncBtn").addEventListener("click", () => resyncModal.classList.add("hidden"));
 
@@ -1500,6 +1536,7 @@
     });
 
     document.getElementById("syncZwiftBtn").addEventListener("click", () => {
+      refreshGeminiModels();
       const current = scheduleData[currentWeek] || [];
       fallbackSummaryText = `🔄 Week ${currentWeek} Schedule:\n` + current.map(i => `- ${i.day} (${i.iso}): ${i.title} [${i.duration}]`).join("\n");
       renderChangesPreview();

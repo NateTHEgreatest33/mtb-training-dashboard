@@ -343,7 +343,7 @@
       getNow, getTodayIso, escapeHtml, normalizePowerLabel, getZwoDurationMinutes,
       getEffectiveDurationMins, estimateBurn, estimateTss,
       computeFutureFormMap, computeBlockConsistency, getWorkoutZwoXml, getWorkoutBarsSpec,
-      isOutdoorRide, getCardVisualTheme
+      isOutdoorRide, getCardVisualTheme, matchActualActivity, formatActualMetricLabel
     } from "./js/workout.js";
     import { DEFAULT_WEEKS, TYPE_COLORS, SUNDAY_PRESETS, TRAILS_DB } from "./js/data.js";
 
@@ -509,12 +509,65 @@
     let currentWeek = (savedViewState.currentWeek && scheduleData[savedViewState.currentWeek]) ? savedViewState.currentWeek : detectCurrentWeek();
     let draggedItem = null;
     let completedDatesSet = new Set();
+    let loggedActivities = [];
+
+    function rebuildLoggedActivities(liveIntervalsActs = []) {
+      const staticIntervals = (LIVE_TELEMETRY?.intervals?.activities || []).map(a => ({ ...a, source: a.source || "intervals" }));
+      const garminActs = (LIVE_TELEMETRY?.garmin?.recent_activities || []).map(a => ({ ...a, source: "garmin" }));
+      loggedActivities = [
+        ...liveIntervalsActs.map(a => ({ ...a, source: "intervals" })),
+        ...staticIntervals,
+        ...garminActs
+      ];
+    }
+
+    async function fetchLiveIntervalsActivities() {
+      const intervalsKey = LIVE_TELEMETRY?.keys?.intervals;
+      if (!intervalsKey) return;
+      try {
+        const endIso = getTodayIso();
+        const startD = new Date(getNow().getTime() - 29 * 86400000);
+        const startIso = `${startD.getFullYear()}-${String(startD.getMonth()+1).padStart(2,'0')}-${String(startD.getDate()).padStart(2,'0')}`;
+        const auth = btoa(`API_KEY:${intervalsKey}`);
+        const resp = await fetch(`https://intervals.icu/api/v1/athlete/0/activities?oldest=${startIso}&newest=${endIso}`, {
+          headers: { "Authorization": `Basic ${auth}` },
+          cache: "no-store"
+        });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!Array.isArray(data)) return;
+        const acts = data
+          .filter(a => a && a.start_date_local)
+          .map(a => ({
+            date: String(a.start_date_local).slice(0, 10),
+            name: a.name || null,
+            type: a.type || null,
+            duration_mins: Math.round((a.moving_time || a.elapsed_time || 0) / 60),
+            avg_watts: a.icu_average_watts ? Math.round(a.icu_average_watts) : null,
+            np_watts: a.icu_weighted_avg_watts ? Math.round(a.icu_weighted_avg_watts) : null,
+            avg_hr: a.average_heartrate ? Math.round(a.average_heartrate) : null,
+            tss: a.icu_training_load ? Math.round(a.icu_training_load) : null,
+            calories: a.calories ? Math.round(a.calories) : null,
+            source: "intervals"
+          }));
+        if (acts.length) {
+          acts.forEach(a => { if (a.date && a.duration_mins > 0) completedDatesSet.add(a.date); });
+          rebuildLoggedActivities(acts);
+          renderBoard();
+          renderMonthView();
+          renderConsistencyGrid();
+        }
+      } catch (err) {
+        console.warn("Live Intervals activities fetch skipped:", err);
+      }
+    }
 
     function initDashboard(data, updatedAt) {
       const vitals = data.garmin?.vitals || {};
       const intervalsLatest = data.intervals?.latest || {};
       const history = data.intervals?.history || [];
       completedDatesSet = new Set(data.garmin?.completed_dates || []);
+      rebuildLoggedActivities();
 
       // Update Header Vitals
       document.getElementById("sleepCircle").textContent = vitals.sleep_score || "--";
@@ -540,6 +593,7 @@
       renderIntervalsChart(history);
       renderConsistencyGrid();
       updatePendingIndicator();
+      fetchLiveIntervalsActivities();
     }
 
     let cloudPushTimer = null;
@@ -964,7 +1018,7 @@
           existingByIso[evIso] = ev;
           const plan = byIso[evIso];
           if (!plan) continue;
-          if (plan.type === "rest" || plan.type === "gym") {
+          if (plan.type === "rest" || plan.type === "gym" || isOutdoorRide(plan)) {
             tasks.push(fetch(`https://intervals.icu/api/v1/athlete/0/events/${ev.id}`, { method: "DELETE", headers }).then(r => { if (r.ok) cleaned++; }));
           } else if (getWorkoutZwoXml(plan)) {
             const evMins = Math.round((ev.moving_time || 0) / 60);
@@ -1036,12 +1090,16 @@
         const isToday = item.iso === getTodayIso();
         const isDone = completedDatesSet.has(item.iso);
         const isPending = pendingSet.has(item.iso);
+        const actual = matchActualActivity(item, loggedActivities);
         const tss = estimateTss(item);
+        const displayTss = (actual && actual.tss > 0) ? actual.tss : tss;
         const proj = projMap[item.iso];
-        const tssText = item.type === "gym" ? "~25 Gym Load" : `+${tss} TSS`;
+        const tssText = (actual && actual.tss > 0)
+          ? `+${actual.tss} TSS`
+          : (item.type === "gym" ? "~25 Gym Load" : `+${tss} TSS`);
         const formBadgeHtml = proj
           ? `<span class="${proj.tsb <= -10 && proj.tsb >= -30 ? 'text-emerald-400' : proj.tsb < -30 ? 'text-red-400' : 'text-slate-300'}">→ ${proj.tsb}</span>`
-          : `<span>${item.burn !== "0 kcal" ? item.burn : "Off"}</span>`;
+          : `<span>${(actual && actual.calories > 0) ? `${actual.calories.toLocaleString()} kcal` : (item.burn !== "0 kcal" ? item.burn : "Off")}</span>`;
 
         const col = document.createElement("div");
         col.className = isToday
@@ -1076,7 +1134,7 @@
         const hasPicker = hasQuickWorkoutPicker(item);
         const sunPickerHtml = buildSundayPickerHtml(item, false);
 
-        const durStr = item.type === "rest" ? item.duration : `${getEffectiveDurationMins(item)} min`;
+        const durStr = actual ? `${actual.duration_mins} min` : (item.type === "rest" ? item.duration : `${getEffectiveDurationMins(item)} min`);
         card.innerHTML = `
           <div>
             <div class="flex items-center justify-between gap-1 mb-1.5">
@@ -1088,7 +1146,7 @@
             ${sunPickerHtml}
           </div>
           <div class="pt-2 border-t border-slate-800 flex items-center justify-between text-[10px] font-mono text-slate-400">
-            <span class="${tss > 0 ? 'text-purple-400 font-semibold' : ''}">${tssText}</span>
+            <span class="${displayTss > 0 ? 'text-purple-400 font-semibold' : ''}">${tssText}</span>
             ${formBadgeHtml}
           </div>
         `;
@@ -1111,12 +1169,16 @@
     function openInspector(item) {
       const isRide = item.type !== "rest" && item.type !== "gym";
       const effMins = getEffectiveDurationMins(item);
+      const actual = matchActualActivity(item, loggedActivities);
+      const actualMetric = formatActualMetricLabel(actual);
+      const plannedDurText = item.type === "rest" ? item.duration : `${effMins} min`;
+      const plannedPwrText = item.pwr !== "N/A" ? normalizePowerLabel(item.pwr) : "Strength";
       document.getElementById("modalTitle").textContent = item.title;
       document.getElementById("modalSubtitle").textContent = item.desc;
-      document.getElementById("modalDuration").textContent = item.type === "rest" ? item.duration : `${effMins} min`;
-      document.getElementById("modalPower").textContent = item.pwr !== "N/A" ? normalizePowerLabel(item.pwr) : "Strength";
+      document.getElementById("modalDuration").textContent = actual ? `${actual.duration_mins} min` : plannedDurText;
+      document.getElementById("modalPower").textContent = actual ? (actualMetric || plannedPwrText) : plannedPwrText;
       document.getElementById("modalCadence").textContent = item.cad === "N/A" ? "Controlled" : (isRide && (!item.cad || item.cad === "0 rpm")) ? "85 rpm" : item.cad;
-      document.getElementById("modalBurn").textContent = estimateBurn(item);
+      document.getElementById("modalBurn").textContent = (actual && actual.calories) ? `${actual.calories.toLocaleString()} kcal` : estimateBurn(item);
       const isStalePlaceholder =
         (item.file === "Phase1_SweetSpot_2x15m.zwo" && !item.title.includes("2x15")) ||
         (item.file === "Phase1_Week2_SweetSpot_2x18m.zwo" && !item.title.includes("2x18")) ||
@@ -1192,7 +1254,17 @@
       } else {
         svgBox.innerHTML = `<div class="h-28 flex items-center justify-center text-xs text-slate-400 font-mono"><span>Non-Zwift session (Gym resistance training or full rest).</span></div>`;
       }
-      document.getElementById("modalDescription").innerHTML = `<p><strong>Goal:</strong> ${escapeHtml(item.desc)}</p>`;
+      const actualSummaryHtml = actual
+        ? `<div class="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 space-y-1">
+            <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-emerald-300">
+              <span>✓ Logged: ${escapeHtml(actual.name || item.title)}</span>
+              ${actual.tss > 0 ? `<span class="font-mono text-emerald-200">${actual.tss} TSS</span>` : ""}
+            </div>
+            <div class="text-[11px] font-mono text-emerald-100/90">${actual.duration_mins} min${actualMetric ? ` • ${escapeHtml(actualMetric)}` : ""}${actual.calories ? ` • ${actual.calories.toLocaleString()} kcal` : ""}</div>
+            <div class="text-[10px] font-mono text-slate-400">Planned: ${escapeHtml(plannedDurText)} • ${escapeHtml(plannedPwrText)}</div>
+          </div>`
+        : "";
+      document.getElementById("modalDescription").innerHTML = `${actualSummaryHtml}<p><strong>Goal:</strong> ${escapeHtml(item.desc)}</p>`;
       document.getElementById("workoutModal").classList.remove("hidden");
     }
 
@@ -1372,10 +1444,15 @@
         if (item) {
           const pCol = getCardVisualTheme(item).pill;
           const isLocked = isIsoLocked(iso);
+          const actual = matchActualActivity(item, loggedActivities);
+          const actualMetric = formatActualMetricLabel(actual);
+          const metricsLine = actual
+            ? `${actual.duration_mins} min${actualMetric ? ' • ' + actualMetric : (actual.tss > 0 ? ' • ' + actual.tss + ' TSS' : '')}`
+            : `${item.type === 'rest' ? item.duration : getEffectiveDurationMins(item) + ' min'}${item.pwr !== 'N/A' ? ' • ' + normalizePowerLabel(item.pwr) : ''}`;
           pillHtml = `
             <div class="month-pill mt-1 p-1.5 rounded-lg border text-[10px] leading-tight ${isLocked ? "cursor-pointer opacity-90" : "cursor-grab active:cursor-grabbing"} ${pCol}">
               <div class="font-bold truncate">${item.title}</div>
-              <div class="font-mono text-[9px] opacity-80 mt-0.5">${item.type === 'rest' ? item.duration : getEffectiveDurationMins(item) + ' min'}${item.pwr !== 'N/A' ? ' • ' + normalizePowerLabel(item.pwr) : ''}</div>
+              <div class="font-mono text-[9px] opacity-80 mt-0.5">${metricsLine}</div>
               ${getMiniBarHtml(item, true)}
               ${buildSundayPickerHtml(item, true)}
             </div>`;

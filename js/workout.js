@@ -140,7 +140,7 @@ export function buildSaddleSaverBlocks(totalMins, pwr = "0.65", cad = 85) {
 }
 
 export function getWorkoutZwoXml(item) {
-  if (!item || item.type === "rest" || item.type === "gym") return null;
+  if (!item || item.type === "rest" || item.type === "gym" || isOutdoorRide(item)) return null;
   if (item.zwo_xml) return item.zwo_xml;
   const mins = parseInt(item.duration, 10) || 60;
   const cad = parseInt(item.cad, 10) || 86;
@@ -398,4 +398,49 @@ export function getWorkoutBarsSpec(item) {
     kind: "blocks", gapLabel: "5m Z1",
     blocks: Array.from({ length: count }, () => ({ label: `${mins}m @ ${pwrLbl}`, tw, hex, textHex }))
   };
+}
+
+export function matchActualActivity(item, activities) {
+  if (!item || !item.iso || !Array.isArray(activities)) return null;
+  const sameDay = activities.filter(a => a && a.date === item.iso && (a.duration_mins || 0) > 0);
+  if (!sameDay.length) return null;
+
+  const classify = (a) => {
+    const t = String(a.type || "").toLowerCase();
+    const isRideAct = /ride|cycl|mtb|mountain|gravel|bike/.test(t);
+    const isGymAct = /strength|weight|gym|training|workout/.test(t) && !isRideAct;
+    return { isRideAct, isGymAct };
+  };
+
+  const score = (a) => {
+    const { isRideAct, isGymAct } = classify(a);
+    let s = 0;
+    if (item.type === "gym" && isGymAct) s += 100;
+    else if (item.type !== "gym" && item.type !== "rest" && isRideAct) s += 100;
+    if (a.source === "intervals" && a.tss) s += 15;
+    if (a.np_watts || a.avg_watts) s += 10;
+    s += (a.duration_mins || 0) * 0.1;
+    return s;
+  };
+
+  const ranked = [...sameDay].sort((a, b) => score(b) - score(a));
+  const best = { ...ranked[0] };
+  if (best.calories == null) {
+    const bestCls = classify(best);
+    const garminMatch = sameDay.find(a => {
+      if (a.source !== "garmin" || a.calories == null) return false;
+      const cls = classify(a);
+      return (bestCls.isRideAct && cls.isRideAct) || (bestCls.isGymAct && cls.isGymAct);
+    });
+    if (garminMatch) best.calories = garminMatch.calories;
+  }
+  return best;
+}
+
+export function formatActualMetricLabel(actual) {
+  if (!actual) return null;
+  if (actual.np_watts) return `${actual.np_watts}W NP`;
+  if (actual.avg_watts) return `${actual.avg_watts}W`;
+  if (actual.avg_hr) return `${actual.avg_hr} bpm`;
+  return null;
 }

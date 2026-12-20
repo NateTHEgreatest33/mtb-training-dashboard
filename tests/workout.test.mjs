@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   escapeHtml, normalizePowerLabel, getZwoDurationMinutes, estimateBurn, estimateTss, computeFutureFormMap,
   computeBlockConsistency, buildSaddleSaverBlocks, getWorkoutZwoXml, getWorkoutBarsSpec,
-  isOutdoorRide, getCardVisualTheme
+  isOutdoorRide, getCardVisualTheme, matchActualActivity, formatActualMetricLabel
 } from "../js/workout.js";
 import { encryptPayload, decryptPayload } from "../js/crypto.js";
 import { DEFAULT_WEEKS } from "../js/data.js";
@@ -159,4 +159,37 @@ test("isOutdoorRide, getCardVisualTheme, and getWorkoutBarsSpec differentiate ou
 
   const z2 = { type: "endurance", title: "Zone 2 Base" };
   assert.ok(getCardVisualTheme(z2).pill.includes("blue"));
+});
+
+test("getWorkoutZwoXml skips outdoor MTB/gravel rides", () => {
+  assert.equal(getWorkoutZwoXml({ type: "endurance", title: "MTB Base Day 2", duration: "110 min" }), null);
+  assert.equal(getWorkoutZwoXml({ type: "endurance", title: "Gravel Ride", duration: "90 min", outdoor: true }), null);
+  assert.ok(getWorkoutZwoXml({ type: "endurance", title: "Zone 2 Base", duration: "60 min" }).includes("<workout_file>"));
+});
+
+test("matchActualActivity prioritizes matching type, merges Garmin calories, and handles unmatched dates", () => {
+  const acts = [
+    { date: "2026-12-20", name: "Morning Walk", type: "Walk", duration_mins: 45, calories: 220, source: "garmin" },
+    { date: "2026-12-20", name: "Shawnee MTB", type: "MountainBikeRide", duration_mins: 88, np_watts: 205, avg_hr: 158, tss: 89, calories: null, source: "intervals" },
+    { date: "2026-12-20", name: "Mountain Biking", type: "mountain_biking", duration_mins: 88, calories: 940, source: "garmin" },
+    { date: "2026-12-20", name: "Full Body", type: "strength_training", duration_mins: 50, calories: 310, source: "garmin" }
+  ];
+  const ride = matchActualActivity({ iso: "2026-12-20", type: "endurance" }, acts);
+  assert.equal(ride.name, "Shawnee MTB");
+  assert.equal(ride.duration_mins, 88);
+  assert.equal(ride.calories, 940);
+
+  const gym = matchActualActivity({ iso: "2026-12-20", type: "gym" }, acts);
+  assert.equal(gym.name, "Full Body");
+  assert.equal(gym.calories, 310);
+
+  assert.equal(matchActualActivity({ iso: "2026-12-21", type: "endurance" }, acts), null);
+});
+
+test("formatActualMetricLabel prioritizes NP > avg watts > avg HR > null", () => {
+  assert.equal(formatActualMetricLabel({ np_watts: 210, avg_watts: 180, avg_hr: 155 }), "210W NP");
+  assert.equal(formatActualMetricLabel({ avg_watts: 180, avg_hr: 155 }), "180W");
+  assert.equal(formatActualMetricLabel({ avg_hr: 155 }), "155 bpm");
+  assert.equal(formatActualMetricLabel({}), null);
+  assert.equal(formatActualMetricLabel(null), null);
 });

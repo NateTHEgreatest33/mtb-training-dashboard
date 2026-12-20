@@ -301,9 +301,41 @@ export function computeBlockConsistency(blockDays, completedDatesSet, manualChec
   return { cells, streak, pct, saverUsedIso };
 }
 
+export function isOutdoorRide(item) {
+  if (!item || item.type === "rest" || item.type === "gym") return false;
+  if (item.outdoor === true) return true;
+  return /\b(mtb|gravel|trail|outdoor|singletrack|brx|barry)\b/i.test(item.title || "");
+}
+
+export function getCardVisualTheme(item) {
+  if (!item || item.type === "rest") {
+    return { pill: "bg-slate-800/70 text-slate-400 border-slate-700", badge: "bg-slate-500/15 text-slate-400 border-slate-500/30", label: "REST" };
+  }
+  if (item.type === "gym") {
+    return { pill: "bg-purple-500/15 text-purple-300 border-purple-500/35", badge: "bg-purple-500/15 text-purple-300 border-purple-500/35", label: "STRENGTH" };
+  }
+  if (isOutdoorRide(item)) {
+    return { pill: "bg-emerald-500/15 text-emerald-300 border-emerald-500/35", badge: "bg-emerald-500/15 text-emerald-300 border-emerald-500/35", label: "🌲 OUTDOOR" };
+  }
+  if (item.type === "intervals") {
+    const tl = (item.title || "").toLowerCase();
+    const isHard = /(threshold|vo2|micro|burst|over-under|pyramid|surge|ftp)/i.test(tl);
+    return isHard
+      ? { pill: "bg-red-500/15 text-red-300 border-red-500/35", badge: "bg-red-500/15 text-red-400 border-red-500/30", label: "HARD HIIT" }
+      : { pill: "bg-yellow-500/15 text-yellow-300 border-yellow-500/35", badge: "bg-yellow-500/15 text-yellow-300 border-yellow-500/35", label: "SWEET SPOT" };
+  }
+  if (item.type === "long") {
+    return { pill: "bg-blue-500/20 text-blue-200 border-blue-500/40", badge: "bg-blue-500/20 text-blue-300 border-blue-500/40", label: "LONG BASE" };
+  }
+  return { pill: "bg-blue-500/15 text-blue-300 border-blue-500/30", badge: "bg-blue-500/15 text-blue-400 border-blue-500/30", label: "ZONE 2" };
+}
+
 export function getWorkoutBarsSpec(item) {
   if (!item || item.type === "rest") return { kind: "rest" };
   if (item.type === "gym") return { kind: "gym" };
+  if (isOutdoorRide(item)) {
+    return { kind: "outdoor", label: item.title, pwr: normalizePowerLabel(item.pwr) };
+  }
   if (item.zwo_xml) {
     const parsed = parseZwoToSpec(item.zwo_xml, item);
     if (parsed) return parsed;

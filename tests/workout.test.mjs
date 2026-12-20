@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   escapeHtml, normalizePowerLabel, getZwoDurationMinutes, estimateBurn, estimateTss, computeFutureFormMap,
-  computeBlockConsistency, buildSaddleSaverBlocks, getWorkoutZwoXml, getWorkoutBarsSpec
+  computeBlockConsistency, buildSaddleSaverBlocks, getWorkoutZwoXml, getWorkoutBarsSpec,
+  isOutdoorRide, getCardVisualTheme
 } from "../js/workout.js";
 import { encryptPayload, decryptPayload } from "../js/crypto.js";
 import { DEFAULT_WEEKS } from "../js/data.js";
@@ -138,4 +139,24 @@ test("DEFAULT_WEEKS covers 16 weeks with 7 valid ISO days each", () => {
     assert.equal(days.length, 7);
     days.forEach(d => assert.match(d.iso, /^\d{4}-\d{2}-\d{2}$/));
   }
+});
+
+test("isOutdoorRide, getCardVisualTheme, and getWorkoutBarsSpec differentiate outdoor MTB, lift, hard HIIT, moderate SS, and Z2", () => {
+  const mtb = { type: "endurance", title: "MTB Base Day 2", pwr: "175W (70%)" };
+  assert.equal(isOutdoorRide(mtb), true);
+  assert.equal(getWorkoutBarsSpec(mtb).kind, "outdoor");
+  assert.ok(getCardVisualTheme(mtb).pill.includes("emerald"));
+
+  const gym = { type: "gym", title: "Full Body Lift A" };
+  assert.equal(isOutdoorRide(gym), false);
+  assert.ok(getCardVisualTheme(gym).pill.includes("purple"));
+
+  const hard = { type: "intervals", title: "Threshold Pyramids" };
+  assert.ok(getCardVisualTheme(hard).pill.includes("red"));
+
+  const mod = { type: "intervals", title: "Sweet Spot 2x20m" };
+  assert.ok(getCardVisualTheme(mod).pill.includes("yellow"));
+
+  const z2 = { type: "endurance", title: "Zone 2 Base" };
+  assert.ok(getCardVisualTheme(z2).pill.includes("blue"));
 });

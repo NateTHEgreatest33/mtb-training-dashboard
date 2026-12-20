@@ -278,9 +278,9 @@
           <h4 class="font-bold text-white text-xs">📋 Workout Structure &amp; Coaching Protocol</h4>
           <div id="modalDescription" class="text-slate-300 leading-relaxed space-y-1.5"></div>
         </div>
-        <div class="flex items-center justify-between p-3 rounded-lg bg-blue-500/10 border border-blue-500/20 text-xs">
+        <div id="modalFileBox" class="flex items-center justify-between p-3 rounded-lg bg-blue-500/10 border border-blue-500/20 text-xs">
           <span class="text-blue-400 font-mono" id="modalFileName"></span>
-          <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-600 text-white">READY IN ZWIFT</span>
+          <span id="modalFileStatus" class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-600 text-white">READY IN ZWIFT</span>
         </div>
       </div>
     </div>
@@ -342,7 +342,8 @@
     import {
       getNow, getTodayIso, escapeHtml, normalizePowerLabel, getZwoDurationMinutes,
       getEffectiveDurationMins, estimateBurn, estimateTss,
-      computeFutureFormMap, computeBlockConsistency, getWorkoutZwoXml, getWorkoutBarsSpec
+      computeFutureFormMap, computeBlockConsistency, getWorkoutZwoXml, getWorkoutBarsSpec,
+      isOutdoorRide, getCardVisualTheme
     } from "./js/workout.js";
     import { DEFAULT_WEEKS, TYPE_COLORS, SUNDAY_PRESETS, TRAILS_DB } from "./js/data.js";
 
@@ -688,8 +689,13 @@
 
       if (spec.kind === "gym") {
         return compact
-          ? `<div class="h-4 mt-1.5 bg-amber-500/10 rounded border border-amber-500/20 flex items-center justify-center text-[8px] font-mono text-amber-400 font-bold">🏋️‍♂️ LIFT</div>`
-          : `<div class="flex items-center justify-center gap-1.5 h-7 my-2.5 bg-amber-500/5 rounded-md border border-amber-500/20 text-[10px] font-mono text-amber-400 font-bold">🏋️‍♂️ FULL BODY</div>`;
+          ? `<div class="h-4 mt-1.5 bg-purple-500/10 rounded border border-purple-500/25 flex items-center justify-center text-[8px] font-mono text-purple-300 font-bold">🏋️‍♂️ LIFT</div>`
+          : `<div class="flex items-center justify-center gap-1.5 h-7 my-2.5 bg-purple-500/10 rounded-md border border-purple-500/25 text-[10px] font-mono text-purple-300 font-bold">🏋️‍♂️ FULL BODY</div>`;
+      }
+      if (spec.kind === "outdoor") {
+        return compact
+          ? `<div class="h-4 mt-1.5 bg-emerald-500/15 rounded border border-emerald-500/30 flex items-center justify-center text-[8px] font-mono text-emerald-300 font-bold">🚵 OUTDOOR</div>`
+          : `<div class="flex items-center justify-center gap-1.5 h-7 my-2.5 bg-emerald-500/15 rounded-md border border-emerald-500/30 text-[10px] font-mono text-emerald-300 font-bold">🌲 OUTDOOR TRAIL / MTB</div>`;
       }
       if (spec.kind === "rest") {
         return compact
@@ -866,7 +872,7 @@
     }
 
     function hasQuickWorkoutPicker(item) {
-      if (!item || isIsoLocked(item.iso) || item.type === "gym") return false;
+      if (!item || isIsoLocked(item.iso) || item.type === "gym" || isOutdoorRide(item)) return false;
       return item.type === "rest" || item.id?.endsWith("-sun") || Object.values(SUNDAY_PRESETS).some(p => p.title === item.title);
     }
 
@@ -1026,7 +1032,7 @@
       const pendingSet = getPendingIsoSet();
 
       week.forEach((item, index) => {
-        const config = TYPE_COLORS[item.type] || TYPE_COLORS.endurance;
+        const config = getCardVisualTheme(item);
         const isToday = item.iso === getTodayIso();
         const isDone = completedDatesSet.has(item.iso);
         const isPending = pendingSet.has(item.iso);
@@ -1116,9 +1122,25 @@
         (item.file === "Phase1_Week2_SweetSpot_2x18m.zwo" && !item.title.includes("2x18")) ||
         (item.file === "Phase1_Long_Base_2h_SaddleSaver.zwo" && item.duration !== "120 min");
       const cleanFile = isStalePlaceholder ? null : item.file;
-      document.getElementById("modalFileName").textContent = cleanFile || (item.zwo_xml ? `adapted_${item.iso}.zwo` : isRide ? `${item.title.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "")}.zwo` : "No .zwo needed");
+      const outdoor = isOutdoorRide(item);
+      const fileNameEl = document.getElementById("modalFileName");
+      const fileBoxEl = document.getElementById("modalFileBox");
+      const fileStatusEl = document.getElementById("modalFileStatus");
+      if (outdoor) {
+        fileNameEl.textContent = "Outdoor Trail / Gravel Ride (No .zwo needed)";
+        fileNameEl.className = "text-emerald-300 font-mono";
+        fileBoxEl.className = "flex items-center justify-between p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs";
+        fileStatusEl.textContent = "🌲 OUTDOOR RIDE";
+        fileStatusEl.className = "px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-600 text-white";
+      } else {
+        fileNameEl.textContent = cleanFile || (item.zwo_xml ? `adapted_${item.iso}.zwo` : isRide ? `${item.title.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "")}.zwo` : "No .zwo needed");
+        fileNameEl.className = "text-blue-400 font-mono";
+        fileBoxEl.className = "flex items-center justify-between p-3 rounded-lg bg-blue-500/10 border border-blue-500/20 text-xs";
+        fileStatusEl.textContent = isRide ? "READY IN ZWIFT" : "OFF-BIKE";
+        fileStatusEl.className = `px-2 py-0.5 rounded text-[10px] font-bold ${isRide ? "bg-blue-600" : "bg-slate-700"} text-white`;
+      }
 
-      const config = TYPE_COLORS[item.type] || TYPE_COLORS.endurance;
+      const config = getCardVisualTheme(item);
       const badge = document.getElementById("modalTypeBadge");
       badge.className = `px-2 py-0.5 text-[10px] font-bold uppercase rounded-md border ${config.badge}`;
       badge.textContent = config.label;
@@ -1165,6 +1187,8 @@
         }
       } else if (spec.kind === "steady") {
         svgBox.innerHTML = `<svg viewBox="0 0 600 130" class="w-full h-36"><polygon points="0,130 0,90 50,65 50,130" fill="#94a3b8" fill-opacity="0.7"/><rect x="50" y="60" width="500" height="70" fill="#3b82f6" fill-opacity="0.85"/><polygon points="550,130 550,75 600,95 600,130" fill="#94a3b8" fill-opacity="0.7"/><text x="300" y="98" fill="#ffffff" font-size="13" font-weight="bold" text-anchor="middle">${spec.label}</text></svg>`;
+      } else if (spec.kind === "outdoor") {
+        svgBox.innerHTML = `<div class="h-28 flex flex-col items-center justify-center gap-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-mono"><span class="text-sm font-bold">🌲 OUTDOOR TRAIL / MTB</span><span class="text-[11px] text-emerald-200/80">${escapeHtml(spec.label)}${spec.pwr && spec.pwr !== "N/A" ? ` • Target ${escapeHtml(spec.pwr)}` : ""}</span></div>`;
       } else {
         svgBox.innerHTML = `<div class="h-28 flex items-center justify-center text-xs text-slate-400 font-mono"><span>Non-Zwift session (Gym resistance training or full rest).</span></div>`;
       }
@@ -1346,14 +1370,7 @@
 
         let pillHtml = "";
         if (item) {
-          const pillColors = {
-            intervals: "bg-yellow-500/15 text-yellow-300 border-yellow-500/30",
-            endurance: "bg-blue-500/15 text-blue-300 border-blue-500/30",
-            long: "bg-blue-500/20 text-blue-200 border-blue-500/40",
-            gym: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-            rest: "bg-slate-800/70 text-slate-400 border-slate-700"
-          };
-          const pCol = pillColors[item.type] || pillColors.endurance;
+          const pCol = getCardVisualTheme(item).pill;
           const isLocked = isIsoLocked(iso);
           pillHtml = `
             <div class="month-pill mt-1 p-1.5 rounded-lg border text-[10px] leading-tight ${isLocked ? "cursor-pointer opacity-90" : "cursor-grab active:cursor-grabbing"} ${pCol}">

@@ -764,10 +764,12 @@
         return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div>${segs}<div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div></div>`;
       }
       if (spec.explicitRest) {
-        const bars = spec.blocks.map(b => b.isRest
-          ? `<div class="w-1.5 ${h1} bg-slate-400/70 rounded-sm"></div>`
-          : `<div class="flex-1 ${h3} ${b.tw} rounded-sm"></div>`
-        ).join("");
+        const bars = spec.blocks.map(b => {
+          if (b.isRest) return `<div class="w-1.5 ${h1} bg-slate-400/70 rounded-sm"></div>`;
+          const hBar = (b.pct || 90) >= 105 ? h4 : (b.pct || 90) >= 91 ? h3 : h2;
+          const wCls = (b.secs && b.secs <= 60) ? "w-1.5" : "flex-1";
+          return `<div class="${wCls} ${hBar} ${b.tw} rounded-sm"></div>`;
+        }).join("");
         return `<div class="flex items-end ${hWrap} bg-slate-950 rounded border border-slate-800"><div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div>${bars}<div class="w-1/6 ${h1} bg-slate-400 rounded-sm"></div></div>`;
       }
       const bars = spec.blocks.map(b => `<div class="flex-1 ${h3} ${b.tw} rounded-sm"></div>`).join(`<div class="w-1.5 ${h1} bg-slate-400/70 rounded-sm"></div>`);
@@ -1214,18 +1216,42 @@
       } else if (spec.kind === "blocks") {
         if (spec.explicitRest) {
           const totalW = 420;
-          const totalUnits = spec.blocks.reduce((acc, b) => acc + (b.isRest ? 0.45 : 1), 0) || 1;
+          const hasSecs = spec.blocks.every(b => b.secs > 0);
+          let rawWidths;
+          if (hasSecs) {
+            const totalSecs = spec.blocks.reduce((acc, b) => acc + b.secs, 0) || 1;
+            const minW = 12;
+            rawWidths = spec.blocks.map(b => Math.max(minW, (b.secs / totalSecs) * totalW));
+            const rawSum = rawWidths.reduce((acc, w) => acc + w, 0) || 1;
+            rawWidths = rawWidths.map(w => (w / rawSum) * totalW);
+          } else {
+            const totalUnits = spec.blocks.reduce((acc, b) => acc + (b.isRest ? 0.45 : 1), 0) || 1;
+            rawWidths = spec.blocks.map(b => (b.isRest ? 0.45 : 1) / totalUnits * totalW);
+          }
+          const pctToY = (pct) => {
+            const clamped = Math.max(50, Math.min(125, pct || 90));
+            return Math.round(105 - ((clamped - 50) / 75) * 89);
+          };
           let x = 80;
           let rects = `<polygon points="0,130 0,90 80,60 80,130" fill="#94a3b8" fill-opacity="0.7"/>`;
           spec.blocks.forEach((b, i) => {
-            const w = (b.isRest ? 0.45 : 1) / totalUnits * totalW;
+            const w = rawWidths[i];
             if (b.isRest) {
-              rects += `<rect x="${x.toFixed(1)}" y="85" width="${w.toFixed(1)}" height="45" fill="#94a3b8" fill-opacity="0.6"/>`;
-              rects += `<text x="${(x + w / 2).toFixed(1)}" y="110" fill="#ffffff" font-size="8" text-anchor="middle">${b.label}</text>`;
+              rects += `<rect x="${x.toFixed(1)}" y="85" width="${Math.max(1, w - 1).toFixed(1)}" height="45" fill="#94a3b8" fill-opacity="0.6"/>`;
+              if (w >= 20) {
+                rects += `<text x="${(x + w / 2).toFixed(1)}" y="110" fill="#ffffff" font-size="8" text-anchor="middle">${escapeHtml(b.label)}</text>`;
+              }
             } else {
-              rects += `<rect x="${x.toFixed(1)}" y="28" width="${Math.max(1, w - 1).toFixed(1)}" height="102" fill="${b.hex}" fill-opacity="0.88"/>`;
-              const fontSz = spec.blocks.length >= 6 ? 8.5 : spec.blocks.length >= 4 ? 10 : 11;
-              rects += `<text x="${(x + w / 2).toFixed(1)}" y="80" fill="${b.textHex}" font-size="${fontSz}" font-weight="bold" text-anchor="middle">${b.label}</text>`;
+              const barY = pctToY(b.pct);
+              const barH = 130 - barY;
+              rects += `<rect x="${x.toFixed(1)}" y="${barY}" width="${Math.max(1, w - 1).toFixed(1)}" height="${barH}" fill="${b.hex}" fill-opacity="0.88"/>`;
+              if (w >= 38) {
+                const fontSz = w >= 85 ? 11 : w >= 60 ? 9.5 : 8;
+                rects += `<text x="${(x + w / 2).toFixed(1)}" y="${(barY + barH / 2 + 4).toFixed(1)}" fill="${b.textHex}" font-size="${fontSz}" font-weight="bold" text-anchor="middle">${escapeHtml(b.label)}</text>`;
+              } else if (b.secs && b.secs <= 60) {
+                const shortLbl = `${Math.round(b.secs)}s`;
+                rects += `<text x="${(x + w / 2).toFixed(1)}" y="${Math.max(10, barY - 4)}" fill="${b.hex}" font-size="8.5" font-weight="bold" text-anchor="middle">${escapeHtml(shortLbl)}</text>`;
+              }
             }
             x += w;
           });

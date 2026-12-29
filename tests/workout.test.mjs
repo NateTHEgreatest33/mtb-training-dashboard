@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   escapeHtml, normalizePowerLabel, getZwoDurationMinutes, estimateBurn, estimateTss, computeFutureFormMap,
   computeBlockConsistency, buildSaddleSaverBlocks, getWorkoutZwoXml, getWorkoutBarsSpec,
-  isOutdoorRide, getCardVisualTheme, matchActualActivity, formatActualMetricLabel
+  isOutdoorRide, getCardVisualTheme, matchActualActivity, formatActualMetricLabel, zoneColorsForPct
 } from "../js/workout.js";
 import { encryptPayload, decryptPayload } from "../js/crypto.js";
 import { DEFAULT_WEEKS } from "../js/data.js";
@@ -60,26 +60,78 @@ test("getWorkoutZwoXml includes 15-min Saddle-Saver segments for long rides >= 9
   assert.equal(getWorkoutZwoXml({ type: "gym", title: "Lift A", duration: "50 min" }), null);
 });
 
-test("getWorkoutBarsSpec matches Sweet Spot, Openers, and Surges", () => {
-  const ss = getWorkoutBarsSpec({ type: "intervals", title: "Sweet Spot 2x20m", duration: "70 min" });
-  assert.equal(ss.kind, "blocks");
-  assert.equal(ss.blocks.length, 2);
-  assert.equal(ss.blocks[0].tw, "bg-yellow-500");
+test("zoneColorsForPct matches Zwift 6-zone power color cutoffs", () => {
+  assert.equal(zoneColorsForPct(59).tw, "bg-slate-400");
+  assert.equal(zoneColorsForPct(60).tw, "bg-blue-500");
+  assert.equal(zoneColorsForPct(75).tw, "bg-blue-500");
+  assert.equal(zoneColorsForPct(76).tw, "bg-green-500");
+  assert.equal(zoneColorsForPct(90).tw, "bg-green-500");
+  assert.equal(zoneColorsForPct(91).tw, "bg-yellow-500");
+  assert.equal(zoneColorsForPct(104).tw, "bg-yellow-500");
+  assert.equal(zoneColorsForPct(105).tw, "bg-orange-500");
+  assert.equal(zoneColorsForPct(118).tw, "bg-orange-500");
+  assert.equal(zoneColorsForPct(119).tw, "bg-red-500");
+  assert.equal(zoneColorsForPct(130).tw, "bg-red-500");
+});
+
+test("getWorkoutBarsSpec parses ZWO as single source of truth with Zwift colors", () => {
+  const ss3 = getWorkoutBarsSpec({ type: "intervals", title: "Sweet Spot 3x15m", duration: "75 min" });
+  assert.equal(ss3.kind, "blocks");
+  assert.equal(ss3.explicitRest, true);
+  assert.deepEqual(
+    ss3.blocks.map(b => [b.label, b.isRest ? "rest" : b.tw]),
+    [
+      ["15m @ 90%", "bg-green-500"],
+      ["5m Z1", "rest"],
+      ["15m @ 90%", "bg-green-500"],
+      ["5m Z1", "rest"],
+      ["15m @ 91%", "bg-yellow-500"]
+    ]
+  );
+
+  const ss2 = getWorkoutBarsSpec({ type: "intervals", title: "Sweet Spot 2x20m", duration: "70 min" });
+  assert.equal(ss2.kind, "blocks");
+  assert.equal(ss2.explicitRest, true);
+  assert.deepEqual(
+    ss2.blocks.map(b => [b.label, b.isRest ? "rest" : b.tw]),
+    [
+      ["20m @ 89%", "bg-green-500"],
+      ["5m Z1", "rest"],
+      ["20m @ 91%", "bg-yellow-500"]
+    ]
+  );
 
   const op = getWorkoutBarsSpec({ type: "intervals", title: "Zwift Openers", duration: "45 min" });
-  assert.equal(op.blocks.length, 3);
-  assert.equal(op.blocks[0].label, "3m @ 90%");
+  const opWork = op.blocks.filter(b => !b.isRest);
+  const opRest = op.blocks.filter(b => b.isRest);
+  assert.equal(opWork.length, 3);
+  assert.equal(opRest.length, 2);
+  assert.equal(opWork[0].label, "3m @ 90%");
+  assert.equal(opWork[0].tw, "bg-green-500");
+  assert.equal(opRest[0].label, "3m Z1");
 
   const surge = getWorkoutBarsSpec({ type: "intervals", title: "Tempo Surges", duration: "60 min" });
-  assert.equal(surge.kind, "surge");
+  assert.equal(surge.kind, "blocks");
+  assert.equal(surge.explicitRest, true);
+  assert.equal(surge.blocks[0].label, "10m @ 84%");
+  assert.equal(surge.blocks[0].tw, "bg-green-500");
+  assert.equal(surge.blocks[1].label, "30s @ 105%");
+  assert.equal(surge.blocks[1].tw, "bg-orange-500");
 
   const vo2 = getWorkoutBarsSpec({ type: "intervals", title: "VO2 Max Micro-Bursts", duration: "55 min" });
-  assert.equal(vo2.blocks.length, 4);
-  assert.equal(vo2.blocks[0].tw, "bg-red-500");
+  const vo2Work = vo2.blocks.filter(b => !b.isRest);
+  assert.equal(vo2Work.length, 4);
+  assert.equal(vo2Work[0].label, "3m @ 115%");
+  assert.equal(vo2Work[0].tw, "bg-orange-500");
 
   const pyr = getWorkoutBarsSpec({ type: "intervals", title: "Threshold Pyramids", duration: "60 min" });
-  assert.equal(pyr.blocks.length, 3);
-  assert.equal(pyr.blocks[1].label, "8m @ 100%");
+  const pyrWork = pyr.blocks.filter(b => !b.isRest);
+  assert.equal(pyrWork.length, 3);
+  assert.deepEqual(pyrWork.map(b => [b.label, b.tw]), [
+    ["5m @ 95%", "bg-yellow-500"],
+    ["8m @ 100%", "bg-yellow-500"],
+    ["5m @ 95%", "bg-yellow-500"]
+  ]);
 
   const zwoCustom = getWorkoutBarsSpec({
     type: "intervals",
@@ -93,6 +145,11 @@ test("getWorkoutBarsSpec matches Sweet Spot, Openers, and Surges", () => {
   assert.equal(zwoCustom.blocks.filter(b => b.isRest).length, 3);
   assert.equal(zwoCustom.blocks[0].label, "30s @ 120%");
   assert.equal(zwoCustom.blocks[0].tw, "bg-red-500");
+
+  const ouDefault = getWorkoutBarsSpec({ type: "intervals", title: "Over-Unders 3x10m", duration: "70 min" });
+  assert.equal(ouDefault.blocks.filter(b => !b.isRest).length, 18);
+  assert.equal(ouDefault.blocks.filter(b => b.isRest).length, 2);
+  assert.equal(ouDefault.blocks.length, 20);
 
   const ouBackToBack = getWorkoutBarsSpec({
     type: "intervals",

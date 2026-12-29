@@ -150,11 +150,16 @@ export function getWorkoutZwoXml(item) {
 
   if (t.includes("2x20") && t.includes("threshold")) {
     blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.78"/><SteadyState Duration="1200" Power="1.00" Cadence="${cad}"/><SteadyState Duration="300" Power="0.55" Cadence="85"/><SteadyState Duration="1200" Power="1.00" Cadence="${cad}"/><Cooldown Duration="1200" PowerLow="0.65" PowerHigh="0.45"/>`;
+  } else if (t.includes("pyramid")) {
+    blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.78"/><SteadyState Duration="300" Power="0.95" Cadence="${cad}"/><SteadyState Duration="180" Power="0.55" Cadence="85"/><SteadyState Duration="480" Power="1.00" Cadence="${cad}"/><SteadyState Duration="180" Power="0.55" Cadence="85"/><SteadyState Duration="300" Power="0.95" Cadence="${cad}"/><Cooldown Duration="600" PowerLow="0.65" PowerHigh="0.45"/>`;
   } else if (t.includes("threshold")) {
     const rep = t.includes("3x12") || t.includes("2x12") ? 720 : 600;
     const count = t.includes("2x12") ? 2 : 3;
     const repsXml = Array.from({ length: count }, () => `<SteadyState Duration="${rep}" Power="1.00" Cadence="${cad}"/>`).join(`<SteadyState Duration="300" Power="0.55" Cadence="85"/>`);
     blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.78"/>${repsXml}<Cooldown Duration="900" PowerLow="0.65" PowerHigh="0.45"/>`;
+  } else if (t.includes("vo2") || t.includes("micro") || t.includes("burst")) {
+    const repsXml = Array.from({ length: 4 }, () => `<SteadyState Duration="180" Power="1.15" Cadence="95"/>`).join(`<SteadyState Duration="120" Power="0.55" Cadence="85"/>`);
+    blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.75"/>${repsXml}<Cooldown Duration="600" PowerLow="0.65" PowerHigh="0.45"/>`;
   } else if (t.includes("over-under")) {
     const ou = `<SteadyState Duration="120" Power="0.95" Cadence="${cad}"/><SteadyState Duration="60" Power="1.05" Cadence="95"/><SteadyState Duration="120" Power="0.95" Cadence="${cad}"/><SteadyState Duration="60" Power="1.05" Cadence="95"/><SteadyState Duration="120" Power="0.95" Cadence="${cad}"/><SteadyState Duration="60" Power="1.05" Cadence="95"/>`;
     blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.78"/>${ou}<SteadyState Duration="300" Power="0.55" Cadence="85"/>${ou}<SteadyState Duration="300" Power="0.55" Cadence="85"/>${ou}<Cooldown Duration="900" PowerLow="0.65" PowerHigh="0.45"/>`;
@@ -166,6 +171,12 @@ export function getWorkoutZwoXml(item) {
     blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.75"/><SteadyState Duration="1200" Power="0.89" Cadence="${cad}"/><SteadyState Duration="300" Power="0.55" Cadence="85"/><SteadyState Duration="1200" Power="0.91" Cadence="${cad}"/><Cooldown Duration="900" PowerLow="0.65" PowerHigh="0.45"/>`;
   } else if (t.includes("3x15")) {
     blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.75"/><SteadyState Duration="900" Power="0.90" Cadence="${cad}"/><SteadyState Duration="300" Power="0.55" Cadence="85"/><SteadyState Duration="900" Power="0.90" Cadence="${cad}"/><SteadyState Duration="300" Power="0.55" Cadence="85"/><SteadyState Duration="900" Power="0.91" Cadence="${cad}"/><Cooldown Duration="600" PowerLow="0.65" PowerHigh="0.45"/>`;
+  } else if (t.includes("sweet spot")) {
+    const repMatch = t.match(/(\d+)\s*x\s*(\d+)\s*m/);
+    const count = repMatch ? Math.min(4, Math.max(1, parseInt(repMatch[1], 10))) : 2;
+    const repMins = repMatch ? Math.max(5, parseInt(repMatch[2], 10)) : 15;
+    const repsXml = Array.from({ length: count }, () => `<SteadyState Duration="${repMins * 60}" Power="0.90" Cadence="${cad}"/>`).join(`<SteadyState Duration="300" Power="0.55" Cadence="85"/>`);
+    blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.75"/>${repsXml}<Cooldown Duration="600" PowerLow="0.65" PowerHigh="0.45"/>`;
   } else if (t.includes("tempo / ss") || t.includes("combo")) {
     blocks = `<Warmup Duration="600" PowerLow="0.50" PowerHigh="0.72"/><SteadyState Duration="1200" Power="0.84" Cadence="${cad}"/><SteadyState Duration="300" Power="0.55" Cadence="85"/><SteadyState Duration="1200" Power="0.89" Cadence="${cad}"/><Cooldown Duration="600" PowerLow="0.65" PowerHigh="0.45"/>`;
   } else if (t.includes("surge")) {
@@ -184,11 +195,13 @@ export function getWorkoutZwoXml(item) {
   return `<workout_file><author>Antigravity</author><name>${escXml(title)}</name><description>${escXml(item.desc || "")}</description><sportType>bike</sportType><workout>${blocks}</workout></workout_file>`;
 }
 
-function zoneColorsForPct(pct) {
-  if (pct >= 96) return { tw: "bg-red-500", hex: "#ef4444", textHex: "#ffffff" };
-  if (pct >= 88) return { tw: "bg-yellow-500", hex: "#eab308", textHex: "#000000" };
-  if (pct >= 76) return { tw: "bg-green-500", hex: "#22c55e", textHex: "#ffffff" };
-  return { tw: "bg-blue-500", hex: "#3b82f6", textHex: "#ffffff" };
+export function zoneColorsForPct(pct) {
+  if (pct >= 119) return { tw: "bg-red-500", hex: "#ef4444", textHex: "#ffffff", zone: 6 };
+  if (pct >= 105) return { tw: "bg-orange-500", hex: "#f97316", textHex: "#000000", zone: 5 };
+  if (pct >= 91)  return { tw: "bg-yellow-500", hex: "#eab308", textHex: "#000000", zone: 4 };
+  if (pct >= 76)  return { tw: "bg-green-500", hex: "#22c55e", textHex: "#ffffff", zone: 3 };
+  if (pct >= 60)  return { tw: "bg-blue-500", hex: "#3b82f6", textHex: "#ffffff", zone: 2 };
+  return { tw: "bg-slate-400", hex: "#94a3b8", textHex: "#ffffff", zone: 1 };
 }
 
 export function parseZwoToSpec(zwoXml, item = {}) {
@@ -212,13 +225,13 @@ export function parseZwoToSpec(zwoXml, item = {}) {
       const col = zoneColorsForPct(onPct);
       const durLbl = onSecs >= 60 ? `${Math.round(onSecs / 60)}m` : `${Math.round(onSecs)}s`;
       for (let i = 0; i < repeat; i++) {
-        blocks.push({ label: `${durLbl} @ ${onPct}%`, ...col });
+        blocks.push({ label: `${durLbl} @ ${onPct}%`, secs: onSecs, pct: onPct, ...col });
         if (offSecs > 0 && i < repeat - 1) {
           const offLbl = offSecs >= 60 ? `${Math.round(offSecs / 60)}m` : `${Math.round(offSecs)}s`;
           if (offPct < 62) {
-            blocks.push({ isRest: true, label: `${offLbl} Z1` });
+            blocks.push({ isRest: true, label: `${offLbl} Z1`, secs: offSecs, pct: offPct });
           } else {
-            blocks.push({ label: `${offLbl} @ ${offPct}%`, ...zoneColorsForPct(offPct) });
+            blocks.push({ label: `${offLbl} @ ${offPct}%`, secs: offSecs, pct: offPct, ...zoneColorsForPct(offPct) });
           }
         }
       }
@@ -227,11 +240,11 @@ export function parseZwoToSpec(zwoXml, item = {}) {
       const pct = Math.round(attrNum("Power", 0.65) * 100);
       const durLbl = secs >= 60 ? `${Math.round(secs / 60)}m` : `${Math.round(secs)}s`;
       if (pct < 62 && secs <= 600) {
-        if (blocks.length > 0) blocks.push({ isRest: true, label: `${durLbl} Z1` });
+        if (blocks.length > 0) blocks.push({ isRest: true, label: `${durLbl} Z1`, secs, pct });
         continue;
       }
       const col = zoneColorsForPct(pct);
-      blocks.push({ label: `${durLbl} @ ${pct}%`, ...col });
+      blocks.push({ label: `${durLbl} @ ${pct}%`, secs, pct, ...col });
     }
   }
   while (blocks.length && blocks[blocks.length - 1].isRest) blocks.pop();
@@ -244,7 +257,7 @@ export function parseZwoToSpec(zwoXml, item = {}) {
       label: `${item.duration || ""} Steady (${normalizePowerLabel(item.pwr) || blocks[0].label})`.trim()
     };
   }
-  const capped = blocks.length > 9 ? blocks.slice(0, 9) : blocks;
+  const capped = blocks.length > 24 ? blocks.slice(0, 24) : blocks;
   return { kind: "blocks", explicitRest: true, blocks: capped };
 }
 
@@ -341,63 +354,14 @@ export function getWorkoutBarsSpec(item) {
     if (parsed) return parsed;
   }
   if (item.type === "endurance" || item.type === "long") {
-    return { kind: "steady", tw: "bg-blue-500", hex: "#3b82f6", label: `${item.duration} Steady Zone 2 (${normalizePowerLabel(item.pwr)}) • Blue Z2 Base` };
+    const col = zoneColorsForPct(65);
+    return { kind: "steady", tw: col.tw, hex: col.hex, label: `${item.duration} Steady Zone 2 (${normalizePowerLabel(item.pwr)}) • Blue Z2 Base` };
   }
-
-  const tl = (item.title || "").toLowerCase();
-  if (tl.includes("surge")) {
-    return {
-      kind: "surge",
-      blocks: Array.from({ length: 3 }, () => ({
-        label: "10m Z3", tw: "bg-green-500", hex: "#22c55e", textHex: "#ffffff",
-        spikeTw: "bg-red-500", spikeHex: "#ef4444", spikeLabel: "30s"
-      }))
-    };
-  }
-  if (tl.includes("vo2") || tl.includes("micro") || tl.includes("burst")) {
-    return {
-      kind: "blocks", gapLabel: "2m Z1",
-      blocks: Array.from({ length: 4 }, () => ({ label: "VO2 115%", tw: "bg-red-500", hex: "#ef4444", textHex: "#ffffff" }))
-    };
-  }
-  if (tl.includes("pyramid")) {
-    return {
-      kind: "blocks", gapLabel: "3m Z1",
-      blocks: [
-        { label: "5m @ 95%", tw: "bg-orange-500", hex: "#f97316", textHex: "#000000" },
-        { label: "8m @ 100%", tw: "bg-red-500", hex: "#ef4444", textHex: "#ffffff" },
-        { label: "5m @ 95%", tw: "bg-orange-500", hex: "#f97316", textHex: "#000000" }
-      ]
-    };
-  }
-  if (tl.includes("opener")) {
-    return {
-      kind: "blocks", gapLabel: "3m Z1",
-      blocks: Array.from({ length: 3 }, () => ({ label: "3m @ 90%", tw: "bg-yellow-500", hex: "#eab308", textHex: "#000000" }))
-    };
-  }
-  if (tl.includes("combo") || tl.includes("tempo / ss")) {
-    return {
-      kind: "blocks", gapLabel: "5m Z1",
-      blocks: [
-        { label: "20m @ 84% (Z3)", tw: "bg-green-500", hex: "#22c55e", textHex: "#ffffff" },
-        { label: "20m @ 89% (SS)", tw: "bg-yellow-500", hex: "#eab308", textHex: "#000000" }
-      ]
-    };
-  }
-  const repMatch = tl.match(/(\d+)\s*x\s*(\d+)\s*m/);
-  const count = repMatch ? Math.min(4, Math.max(2, parseInt(repMatch[1], 10))) : 2;
-  const mins = repMatch ? repMatch[2] : "15";
-  const isThresh = tl.includes("threshold") || tl.includes("over-under");
-  const isTorque = tl.includes("torque");
-  const tw = isThresh ? "bg-red-500" : isTorque ? "bg-orange-500" : "bg-yellow-500";
-  const hex = isThresh ? "#ef4444" : isTorque ? "#f97316" : "#eab308";
-  const textHex = isThresh ? "#ffffff" : "#000000";
-  const pwrLbl = tl.includes("over-under") ? "O/U 95–105%" : isThresh ? "100% (Z4)" : isTorque ? "86% @ 60rpm" : "90% (SS)";
-  return {
-    kind: "blocks", gapLabel: "5m Z1",
-    blocks: Array.from({ length: count }, () => ({ label: `${mins}m @ ${pwrLbl}`, tw, hex, textHex }))
-  };
+  const zwo = getWorkoutZwoXml(item);
+  const parsed = parseZwoToSpec(zwo, item);
+  if (parsed) return parsed;
+  const col = zoneColorsForPct(65);
+  return { kind: "steady", tw: col.tw, hex: col.hex, label: `${item.duration} (${normalizePowerLabel(item.pwr)})` };
 }
 
 export function matchActualActivity(item, activities) {
